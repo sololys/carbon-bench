@@ -1,0 +1,102 @@
+{
+  "cell": "CELL_18C_BOLTZMANN_SILICON_DIODE_UNO_HIL",
+  "zero_float_ast_verified": true,
+  "port": "/dev/ttyACM0",
+  "jumper_d8_to_a0_detected": true,
+  "boot_vcc_mv": 4611,
+  "boot_adc8_sum64": 23567,
+  "boot_v_diode_uv": 395648,
+  "si_2019_constants": {
+    "k_B_exact": "1380649 * 10^-29 J/K (13,806,490 qJ/K)",
+    "q_exact": "1602176634 * 10^-28 C",
+    "k_B_ln2_pico_zJ_per_mK_bit": 9569930
+  },
+  "live_diode_samples": [
+    {
+      "sample": 1,
+      "adc8_sum64": 23567,
+      "v_diode_uv": 395564,
+      "delta_boot_mk": 0,
+      "temp_mk": 298150,
+      "vt_nv": 25692579,
+      "kbt_1e32_j": 411640499350,
+      "landauer_1bit_pzj": 2853274629500,
+      "a0_loop_mv": 0
+    },
+    {
+      "sample": 2,
+      "adc8_sum64": 23574,
+      "v_diode_uv": 395681,
+      "delta_boot_mk": 114,
+      "temp_mk": 298264,
+      "vt_nv": 25702402,
+      "kbt_1e32_j": 411797893336,
+      "landauer_1bit_pzj": 2854365601520,
+      "a0_loop_mv": 0
+    },
+    {
+      "sample": 3,
+      "adc8_sum64": 23570,
+      "v_diode_uv": 395614,
+      "delta_boot_mk": 48,
+      "temp_mk": 298198,
+      "vt_nv": 25696715,
+      "kbt_1e32_j": 411706770502,
+      "landauer_1bit_pzj": 2853733986140,
+      "a0_loop_mv": 0
+    },
+    {
+      "sample": 4,
+      "adc8_sum64": 23575,
+      "v_diode_uv": 395698,
+      "delta_boot_mk": 130,
+      "temp_mk": 298280,
+      "vt_nv": 25703781,
+      "kbt_1e32_j": 411819983720,
+      "landauer_1bit_pzj": 2854518720400,
+      "a0_loop_mv": 0
+    },
+    {
+      "sample": 5,
+      "adc8_sum64": 23570,
+      "v_diode_uv": 395614,
+      "delta_boot_mk": 48,
+      "temp_mk": 298198,
+      "vt_nv": 25696715,
+      "kbt_1e32_j": 411706770502,
+      "landauer_1bit_pzj": 2853733986140,
+      "a0_loop_mv": 0
+    }
+  ],
+  "parity_19_of_19": "PASS_EXACT_XOR_ZERO",
+  "hw_int0_estop": {
+    "cut_cycles_16mhz": 26,
+    "cut_latency_ns": "1625.000",
+    "post_cut_a0_mv": 0,
+    "post_cut_pinb": "0x12"
+  },
+  "boltzmann_thermal_gates": [
+    {
+      "id": "B19_AMBIENT_OPEN",
+      "verdict": "0xa5",
+      "temp_mk": 298134,
+      "vt_nv": 25691200,
+      "a0_mv": 4850
+    },
+    {
+      "id": "B20_WARN_72C_HOLD",
+      "verdict": "0x3c",
+      "temp_mk": 345166,
+      "vt_nv": 29744104,
+      "a0_mv": 0
+    },
+    {
+      "id": "B21_MELT_90C_KILL",
+      "verdict": "0x00",
+      "temp_mk": 363069,
+      "vt_nv": 31286865,
+      "a0_mv": 0
+    }
+  ],
+  "cumulative_landauer_18steps_rj": 3184157170
+}

@@ -1,0 +1,24 @@
+{
+  "cell": "CELL_20B_CURVILINEAR_NABLA_POLE_SLUICE",
+  "substrates_verified": [
+    "x86_64_C11",
+    "no_std_Rust",
+    "iCE40_RTL",
+    "Yosys_GateLevel",
+    "ATmega328P_Silicon"
+  ],
+  "coordinates_verified": [
+    "Cartesian_(x,y,z)",
+    "Cylindrical_(s,phi,z)_incl_s0_axis",
+    "Spherical_(r,theta,phi)_incl_r0_nucleus_and_theta0_pole"
+  ],
+  "parity_21_of_21": "PASS_EXACT_XOR_ZERO",
+  "jumper_d8_to_a0": true,
+  "avr_step_cycles_min": 2385,
+  "avr_step_cycles_max": 7824,
+  "hw_int0_estop": {
+    "cut_cycles_16mhz": 26,
+    "cut_latency_ns": "1625.000",
+    "post_cut_a0_mv": 0
+  }
+}

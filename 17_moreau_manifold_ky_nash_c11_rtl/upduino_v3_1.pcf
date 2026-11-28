@@ -1,0 +1,12 @@
+set_io clk_12m         20
+set_io rst_l01_btn_n   10
+set_io async_estop_n   12
+set_io spi_cs_n        16
+set_io spi_sck         15
+set_io spi_mosi        17
+set_io spi_miso        14
+set_io gate_open_pin    2
+set_io gate_open_n_pin  3
+set_io led_g_n         39
+set_io led_b_n         40
+set_io led_r_n         41

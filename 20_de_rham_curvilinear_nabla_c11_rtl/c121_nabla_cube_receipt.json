@@ -1,0 +1,19 @@
+{
+  "cell": "CELL_20A_NABLA_DE_RHAM_CUBE_SLUICE",
+  "substrates_verified": [
+    "x86_64_C11",
+    "no_std_Rust",
+    "iCE40_RTL",
+    "Yosys_GateLevel",
+    "ATmega328P_Silicon"
+  ],
+  "parity_18_of_18": "PASS_EXACT_XOR_ZERO",
+  "jumper_d8_to_a0": true,
+  "avr_step_cycles_min": 2341,
+  "avr_step_cycles_max": 7700,
+  "hw_int0_estop": {
+    "cut_cycles_16mhz": 26,
+    "cut_latency_ns": "1625.000",
+    "post_cut_a0_mv": 0
+  }
+}

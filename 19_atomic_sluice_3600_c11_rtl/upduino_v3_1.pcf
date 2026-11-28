@@ -1,0 +1,10 @@
+set_io clk_12mhz          20
+set_io async_estop_n      23
+set_io spi_sck            15
+set_io spi_cs_n           16
+set_io spi_mosi           17
+set_io spi_miso           14
+set_io actuator_rail_en   31
+set_io actuator_rail_en_n 32
+set_io kill_latched_pin   34
+set_io cooling_active_pin 46

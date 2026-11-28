@@ -1,0 +1,188 @@
+{
+  "cell": "CELL_19_SALON_NOTE_08_ATOMIC_SLUICE",
+  "substrates_verified": [
+    "x86_64_C11",
+    "no_std_Rust",
+    "iCE40_RTL",
+    "Yosys_GateLevel",
+    "ATmega328P_Silicon"
+  ],
+  "parity_22_of_22": "PASS_EXACT_XOR_ZERO",
+  "jumper_d8_to_a0": true,
+  "hw_int0_estop": {
+    "cut_cycles_16mhz": 26,
+    "cut_latency_ns": "1625.000",
+    "post_cut_a0_mv": 0,
+    "post_cut_pinb": "0x12"
+  },
+  "telemetry": [
+    {
+      "step": "A01",
+      "state": "0xa5",
+      "u": 800,
+      "de": 2700,
+      "a0_mv": 4850,
+      "clk": 7873
+    },
+    {
+      "step": "A02",
+      "state": "0xa5",
+      "u": 1024,
+      "de": 500,
+      "a0_mv": 4850,
+      "clk": 7429
+    },
+    {
+      "step": "A03",
+      "state": "0x3c",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 4317
+    },
+    {
+      "step": "A04",
+      "state": "0x3c",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 4427
+    },
+    {
+      "step": "A05",
+      "state": "0x3c",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 4436
+    },
+    {
+      "step": "A06",
+      "state": "0xa5",
+      "u": -1,
+      "de": 675,
+      "a0_mv": 4850,
+      "clk": 8086
+    },
+    {
+      "step": "A07",
+      "state": "0x3c",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 4389
+    },
+    {
+      "step": "A08",
+      "state": "0x3c",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 4427
+    },
+    {
+      "step": "A09",
+      "state": "0x3c",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 4436
+    },
+    {
+      "step": "A10",
+      "state": "0x00",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 4523
+    },
+    {
+      "step": "A11",
+      "state": "0x00",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 196
+    },
+    {
+      "step": "A12",
+      "state": "0x00",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 205
+    },
+    {
+      "step": "A13",
+      "state": "0x3c",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 3489
+    },
+    {
+      "step": "A14",
+      "state": "0x5a",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 4584
+    },
+    {
+      "step": "A15",
+      "state": "0x3c",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 4438
+    },
+    {
+      "step": "A16",
+      "state": "0x00",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 4301
+    },
+    {
+      "step": "A17",
+      "state": "0x00",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 196
+    },
+    {
+      "step": "A18",
+      "state": "0x00",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 205
+    },
+    {
+      "step": "A19",
+      "state": "0x3c",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 3728
+    },
+    {
+      "step": "A20",
+      "state": "0xa5",
+      "u": 600,
+      "de": 175,
+      "a0_mv": 4850,
+      "clk": 7932
+    },
+    {
+      "step": "A21",
+      "state": "0x00",
+      "u": 0,
+      "de": 0,
+      "a0_mv": 0,
+      "clk": 196
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-name: Carbon-Bench 13-Core Silicon & Formal Gate
+name: Carbon-Bench 21-Core Silicon & Formal Gate
 
 on:
   push:
@@ -13,7 +13,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -23,11 +23,11 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Icarus Verilog, Yosys (iCE40 library), C/C++, and Rust toolchains
+      - name: Install Icarus Verilog, Yosys (iCE40), C/C++, Rust, and AVR toolchains
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc g++ binutils rustc iverilog yosys
+          sudo apt-get install -y -qq gcc g++ binutils rustc iverilog yosys gcc-avr avr-libc binutils-avr
           test -f /usr/share/yosys/ice40/cells_sim.v
 
-      - name: Execute all 13 deterministic cores (C11 + C++17 ASan/UBSan + Rust + RTL + iCE40 Gate Netlist)
+      - name: Execute all 21 deterministic cores (C11 + C++17 ASan/UBSan + Rust + RTL + iCE40 Gate Netlist + AVR ELF)
         run: make verify

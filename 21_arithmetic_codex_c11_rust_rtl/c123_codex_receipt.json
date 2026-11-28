@@ -1,0 +1,24 @@
+{
+  "cell": "CELL_21_ARITHMETIC_CODEX_RANGE_2ADIC_ZECKENDORF",
+  "substrates_verified": [
+    "x86_64_C11",
+    "no_std_Rust",
+    "iCE40_RTL",
+    "Yosys_GateLevel",
+    "ATmega328P_Silicon"
+  ],
+  "pillars_verified": [
+    "Martin_1979_Rational_Range_SI7",
+    "Hensel_1897_2Adic_Ring",
+    "Balanced_Ternary_Zeckendorf"
+  ],
+  "parity_24_of_24": "PASS_EXACT_XOR_ZERO",
+  "jumper_d8_to_a0": true,
+  "avr_step_cycles_min": 3014,
+  "avr_step_cycles_max": 8545,
+  "hw_int0_estop": {
+    "cut_cycles_16mhz": 26,
+    "cut_latency_ns": "1625.000",
+    "post_cut_a0_mv": 0
+  }
+}

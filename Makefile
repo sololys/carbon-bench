@@ -4,7 +4,7 @@
 verify: verify-all
 
 verify-all: leak-check c11 cpp17 rust py
-	@echo "[PASS] Alle 16 celler verifisert (C11 + C++17 + Rust + RTL + Python)."
+	@echo "[PASS] Alle 21 celler verifisert (C11 + C++17 + Rust + RTL + iCE40 + AVR + Python)."
 
 leak-check:
 	@! grep -rnE "(/home/sololyset|AGENTS\.md|00_KANONISK_KJERNE|03_ENGINES|04_REALITY_FORGE|05_PATENTS|06_RESEARCH|07_BOKHYLLA|09_SYSTEM|CARBON/|Gemini-Core|SPEC-[0-9]{3})" \
@@ -40,6 +40,11 @@ py:
 	python3 -B 14_sheaf_rns_compact_nash_c11_rtl/106_sheaf_rns_compact_nash_gate.py
 	python3 -B 15_dual_base_pfib_vk_c11_rtl/108_dual_base_pfib_vk_gate.py
 	python3 -B 16_top_iks_4ebr_wh1000_c11_rtl/113_top_iks_4ebr_wh1000_gate.py
+	python3 -B 17_moreau_manifold_ky_nash_c11_rtl/114_116_moreau_manifold_ky_nash_gate.py
+	python3 -B 18_cvtk_cpca_boltzmann_uno_hil/117_119_cvtk_cpca_boltzmann_gate.py
+	python3 -B 19_atomic_sluice_3600_c11_rtl/120_atomic_sluice_3600_gate.py
+	python3 -B 20_de_rham_curvilinear_nabla_c11_rtl/121_122_de_rham_curvilinear_nabla_gate.py
+	python3 -B 21_arithmetic_codex_c11_rust_rtl/123_arithmetic_codex_gate.py
 
 clean:
 	$(MAKE) -C 01_omega_interlock_c11 clean
