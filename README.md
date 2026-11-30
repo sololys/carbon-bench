@@ -8,7 +8,7 @@
 > Clinked against the table: fracture test (`VS`).  
 > Locked in the ledger: realized state (`P`).
 
-This is neither a library nor a framework. Most repositories show only the finished facade; **carbon-bench** is the workshop room behind it: **22 standalone fracture tests** where concrete bluffs, silent overflows, timing violations, and safety shortcuts in real-time control, physics, and hardware gates are caught, calculated to failure, and welded shut in runnable code.
+This is neither a library nor a framework. Most repositories show only the finished facade; **carbon-bench** is the workshop room behind it: **23 standalone fracture tests** where concrete bluffs, silent overflows, timing violations, and safety shortcuts in real-time control, physics, and hardware gates are caught, calculated to failure, and welded shut in runnable code.
 
 - **Author:** Marius Egerhei Torjusen · Risør, Norway (`ORCID: 0009-0006-0431-6637`)
 - **Zenodo Archive:** [`10.5281/zenodo.24628735`](https://doi.org/10.5281/zenodo.24628735)
@@ -26,7 +26,7 @@ This is neither a library nor a framework. Most repositories show only the finis
 | ARITHMETIC    0 float : Exact integers, reduced rationals, bit operations  |
 | DEPENDENCIES  0 crates: Pure ISO C11, C++17, #![no_std] Rust, Verilog, Py  |
 | SLUICE LAW    KILL > TRAP > HOLD > OPEN   |   HOLD & KILL rest at 0.00 V   |
-| PROVENANCE    make leak-check             |   make verify-all (22 / 22)    |
+| PROVENANCE    make leak-check             |   make verify-all (23 / 23)    |
 +----------------------------------------------------------------------------+
 ```
 
@@ -36,7 +36,7 @@ This is neither a library nor a framework. Most repositories show only the finis
 
 ---
 
-## The 22 Fracture Tests
+## The 23 Fracture Tests
 
 | Cell | Substrates | Bluff Caught & Welded Shut | Sibling Room (`@sololys`) |
 | :--- | :--- | :--- | :--- |
@@ -62,13 +62,14 @@ This is neither a library nor a framework. Most repositories show only the finis
 | **[`20_de_rham_curvilinear_nabla_c11_rtl`](20_de_rham_curvilinear_nabla_c11_rtl)** | C11 / Rust / RTL / AVR | Checkerboard blindness in central differences (`+5000/-5000 -> 0` instead of `-60,000`) and pole division by zero at $s = 0$, $r = 0$, $\theta = 0$; welds exact discrete 3D de Rham cube ($d_1 d_0 \equiv 0,\; d_2 d_1 \equiv 0$, `18/18 XOR == 0`, `13.13 MHz` STA) and Hodge-weighted curvilinear $\nabla$ proving integer Coulomb equilibrium $\nabla^2(K/r) \equiv 0$ (`21/21 XOR == 0`, `13.77 MHz` STA + live Uno R3) | [KOSMOS](https://github.com/sololys/KOSMOS) |
 | **[`21_arithmetic_codex_c11_rust_rtl`](21_arithmetic_codex_c11_rust_rtl)** | C11 / Rust / RTL / AVR | Floating-point boundary rounding, truncated modular division, and adjacent-bit glitches; welds Martin (1979) half-open rationals (`[27/64, 9/16)`) + 7-tuple SI lock, Hensel (1897) 2-adic inverse in $\mathbb{Z}/2^{16}\mathbb{Z}$ (`0xFFFF == -1`, `0 DSP`), and dual-rail balanced ternary (`2'b11 -> KILL`) + Zeckendorf code (`24/24 XOR == 0`, `14.77 MHz` STA + live Uno R3) | [epistemic-architectures](https://github.com/sololys/epistemic-architectures) · [ky-rox-finans-gate](https://github.com/sololys/ky-rox-finans-gate) |
 | **[`22_dw3000_l3_upduino_24mhz_c11_rust_rtl`](22_dw3000_l3_upduino_24mhz_c11_rust_rtl)** | C11 / Rust / RTL / iCE40 STA | Non-blocking `always_ff` overwrite (`RTL = 0x6` vs. `C11 = 0x1`, `XOR = 0x7` on Vector 6) permanently bricking `TRAP` over SPI, unprivileged software `key_clear`, `5.00 V` stuck `OPEN` on wire cut, 8-bit XOR blind to 2-bit column errors, and $3 \times 40\text{-bit}$ carry cascade failing `24 MHz` STA at `18.10 MHz`; welds `3:2` carry-save ring bijection $d_{\text{ring}} \equiv t_{\text{rx}} - t_{\text{tx}} - T_{\text{turn}} \pmod{2^{40}}$ (`8,525` ticks = `20.00 m` radius @ `63.8976 GHz`), 22-byte `CRC-16-CCITT` SPI Mode 0, cycle lease + `8 ns` sub-cycle E-stop, and `18/18 XOR == 0` + `9/9` SPI top (`24.76 MHz` `nextpnr` / `24.14 MHz` `icetime` STA on `UPduino v3.1`, `0 DSP`) | [omega-gate-qnx](https://github.com/sololys/omega-gate-qnx) · [FASE_SPEIL_v0_1](https://github.com/sololys/FASE_SPEIL_v0_1) |
+| **[`23_etor_rawpacket_512b_c11_rust_rtl`](23_etor_rawpacket_512b_c11_rust_rtl)** | C11 / Rust / RTL / iCE40 STA | Uninitialized 4-byte compiler padding hole before `monotonic_time_ns` corrupting binary SHA-256 dumps, `float64` timestamp precision loss & `184 MB/s` dense $32 \times 32$ covariance matrices at `10 kHz`, 1-bit phase codes, unchecked `reserved` padding, undeclared $R_{\max} \le 0$, and welded relay contacts (`> 80 mV` at `OFF`); welds exact `512 B` forensic sector (`1` disk sector = `1` `SB_RAM40_4K` BRAM = `8` FIPS 180-4 SHA-256 blocks at `5.12 MB/s`), wall-clock quarantine (`wall_time_ns` hashed with `0` gate wires), 16-bit non-destructive `ETTR` ADC guard, and genuine 64-round hardware `SHA-256` inside `iCE40UP5K` (`16/16 XOR == 0` + POSIX `fsync` + `4,096`-bit SPI Mode 0, `26.05 MHz` `nextpnr` / `24.40 MHz` `icetime` STA on `UPduino v3.1`, `1 EBR`, `0 DSP`) | [epistemic-architectures](https://github.com/sololys/epistemic-architectures) · [omega-gate-qnx](https://github.com/sololys/omega-gate-qnx) |
 
 ---
 
-## Run All 22 Fracture Tests
+## Run All 23 Fracture Tests
 
 ```bash
 make verify-all
 ```
 
-Runs `make leak-check` followed by all 22 cells across ISO C11 (`gcc -mgeneral-regs-only -Werror -pedantic` + `UBSan` + `objdump` zero-SSE check), C++17 (`g++ -Werror -fsanitize=address,undefined`), `#![no_std]` Rust (`rustc -D warnings`), SystemVerilog RTL + `Yosys` gate-level + `nextpnr-ice40`/`icetime` static timing (`iverilog`/`yosys`), bare-metal AVR (`avr-gcc -mmcu=atmega328p`), and zero-float AST-checked Python (`python3` stdlib).
+Runs `make leak-check` followed by all 23 cells across ISO C11 (`gcc -mgeneral-regs-only -Werror -pedantic` + `UBSan` + `objdump` zero-SSE check), C++17 (`g++ -Werror -fsanitize=address,undefined`), `#![no_std]` Rust (`rustc -D warnings`), SystemVerilog RTL + `Yosys` gate-level + `nextpnr-ice40`/`icetime` static timing (`iverilog`/`yosys`), bare-metal AVR (`avr-gcc -mmcu=atmega328p`), and zero-float AST-checked Python (`python3` stdlib).

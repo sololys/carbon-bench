@@ -1,0 +1,15 @@
+# carbon-bench // Cell 23 — UPduino v3.1 (iCE40UP5K-SG48) Pin Constraints
+# Avoids SPI NOR Flash pins 14, 15, 16, 17 completely.
+
+set_io spi_sck           2
+set_io spi_mosi          3
+set_io spi_cs_n          4
+set_io spi_miso          6
+
+set_io l01_key_switch_in 25
+set_io gate_actuate_pin  27
+set_io async_kill_n      28
+
+set_io led_g             39
+set_io led_b             40
+set_io led_r             41
