@@ -45,15 +45,15 @@ module upduino_punkt_bane_top #(
         end
     end
 
-    logic [1:0] rst_sync = 2'b00;
+    logic [1:0] rst_pin_sync = 2'b00;
     always_ff @(posedge clk_24m) begin
-        if (!por_rst_n || !rst_n_pin) begin
-            rst_sync <= 2'b00;
+        if (!por_rst_n) begin
+            rst_pin_sync <= 2'b00;
         end else begin
-            rst_sync <= {rst_sync[0], 1'b1};
+            rst_pin_sync <= {rst_pin_sync[0], rst_n_pin};
         end
     end
-    wire logic_rst_n = por_rst_n && rst_sync[1];
+    wire logic_rst_n = por_rst_n && rst_pin_sync[1];
 
     logic [2:0] cs_sync, sck_sync;
     logic [1:0] mosi_sync, key_sync;
@@ -92,6 +92,7 @@ module upduino_punkt_bane_top #(
     wire               cand_armed_w;
     wire               kill_latched_w;
     wire       [15:0]  epoch_w;
+    wire       [15:0]  core_last_tick_w;
     wire       [31:0]  wal_tag_w;
 
     wire crc_fb = crc_reg[15] ^ mosi_sync[1];
@@ -147,11 +148,29 @@ module upduino_punkt_bane_top #(
     wire       [15:0]  heat_w     = {4'd0, cmd_latched[7:4]} << 11;
     wire       [15:0]  diss_w     = {4'd0, cmd_latched[3:0]} << 8;
 
-    /* Hardware 12.5 us Frisch divider driving automatic seal countdown while cand_armed_w == 1 */
+    logic estop_latched = 1'b0;
+    wire  fresh_spi_tick = (tick_w > core_last_tick_w);
+    wire  live_hazard    = (!async_kill_n_pin) || frame_err;
+    wire  l01_clear_ok   = spi_cmd_stb && l01_req_en && (cmd_op_w == 2'd2) &&
+                           fresh_spi_tick && (!live_hazard) && (!ghost_en) &&
+                           (!raw_req_en) && (!undo_en);
+    wire  core_hazard    = live_hazard || (estop_latched && (!l01_clear_ok));
+
+    always_ff @(posedge clk_24m or negedge async_kill_n_pin) begin
+        if (!async_kill_n_pin) begin
+            estop_latched <= 1'b1;
+        end else if (!por_rst_n) begin
+            estop_latched <= 1'b0;
+        end else if (l01_clear_ok) begin
+            estop_latched <= 1'b0;
+        end
+    end
+
+    /* Hardware 12.5 us Frisch divider gated off immediately on any external hazard/E-stop */
     logic [8:0] frisch_div_cnt = 9'd0;
-    wire        frisch_auto_stb = cand_armed_w && (!spi_cmd_stb) && (frisch_div_cnt == (FRISCH_DIV - 9'd1));
+    wire        frisch_auto_stb = cand_armed_w && (!spi_cmd_stb) && (!core_hazard) && (frisch_div_cnt == (FRISCH_DIV - 9'd1));
     always_ff @(posedge clk_24m) begin
-        if (!logic_rst_n || spi_cmd_stb || (!cand_armed_w)) begin
+        if (!logic_rst_n || spi_cmd_stb || core_hazard || (!cand_armed_w)) begin
             frisch_div_cnt <= 9'd0;
         end else if (frisch_div_cnt == (FRISCH_DIV - 9'd1)) begin
             frisch_div_cnt <= 9'd0;
@@ -160,19 +179,9 @@ module upduino_punkt_bane_top #(
         end
     end
 
-    wire       core_step_en = spi_cmd_stb || frisch_auto_stb;
-    wire [1:0] core_op_mode = spi_cmd_stb ? (l01_req_en ? 2'd2 : cmd_op_w) : 2'd1;
-
-    logic estop_latched = 1'b0;
-    always_ff @(posedge clk_24m or negedge async_kill_n_pin) begin
-        if (!async_kill_n_pin) begin
-            estop_latched <= 1'b1;
-        end else if (!por_rst_n) begin
-            estop_latched <= 1'b0;
-        end else if (spi_cmd_stb && l01_req_en && (!raw_req_en) && (!undo_en)) begin
-            estop_latched <= 1'b0;
-        end
-    end
+    wire       hazard_kill_stb = core_hazard && (!kill_latched_w);
+    wire       core_step_en    = spi_cmd_stb || frisch_auto_stb || hazard_kill_stb;
+    wire [1:0] core_op_mode    = spi_cmd_stb ? (l01_req_en ? 2'd2 : cmd_op_w) : 2'd1;
 
     punkt_og_bane_sluice u_core (
         .clk(clk_24m),
@@ -199,7 +208,7 @@ module upduino_punkt_bane_top #(
         .paid_heat_krj(heat_w),
         .w_ext_id(w_ext_en ? 16'h2026 : 16'h0000),
         .wal_fsync_ack(fsync_en),
-        .hazard_in(1'b0),
+        .hazard_in(core_hazard),
         .req_raw_readout(raw_req_en),
         .claim_zero_work(1'b0),
         .claim_work_at_rest(1'b0),
@@ -213,21 +222,26 @@ module upduino_punkt_bane_top #(
         .cand_armed_out(cand_armed_w),
         .kill_latched_out(kill_latched_w),
         .epoch_out(epoch_w),
+        .last_tick_out(core_last_tick_w),
         .wal_tag_out(wal_tag_w)
     );
 
     logic [17:0] lease_cnt = 18'd0;
-    logic        core_step_d = 1'b0;
+    logic        actuate_5v_d = 1'b0;
     wire         lease_alive = (lease_cnt != 18'd0);
+    wire         open_rising_edge = (!actuate_5v_d) && actuate_5v_w;
+    wire         valid_lease_hb   = spi_cmd_stb && actuate_5v_w && (cmd_op_w == 2'd1) &&
+                                    (!l01_req_en) && fresh_spi_tick && (!core_hazard) &&
+                                    (!ghost_en) && (!raw_req_en) && (!undo_en);
     always_ff @(posedge clk_24m) begin
         if (!logic_rst_n) begin
-            lease_cnt   <= 18'd0;
-            core_step_d <= 1'b0;
+            lease_cnt    <= 18'd0;
+            actuate_5v_d <= 1'b0;
         end else begin
-            core_step_d <= core_step_en;
-            if (frame_err || estop_latched || (!async_kill_n_pin) || (!actuate_5v_w && !core_step_en)) begin
+            actuate_5v_d <= actuate_5v_w;
+            if (core_hazard || kill_latched_w || (!actuate_5v_w)) begin
                 lease_cnt <= 18'd0;
-            end else if (core_step_d && actuate_5v_w) begin
+            end else if (open_rising_edge || valid_lease_hb) begin
                 lease_cnt <= LEASE_CYCLES;
             end else if (lease_alive) begin
                 lease_cnt <= lease_cnt - 18'd1;

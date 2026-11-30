@@ -41,6 +41,7 @@ module punkt_og_bane_sluice (
     output wire               cand_armed_out,
     output wire               kill_latched_out,
     output wire       [15:0]  epoch_out,
+    output wire       [15:0]  last_tick_out,
     output wire       [31:0]  wal_tag_out
 );
     localparam [7:0]  GATE_KILL = 8'h00;
@@ -163,8 +164,7 @@ module punkt_og_bane_sluice (
 
     wire force_ok         = (!force_n[15]);
     wire has_motion       = (x1 != x0) || (x2 != x1) || (x3 != x2);
-    wire has_force_work   = has_motion && (!force_n[15]) && (force_n != 16'sd0);
-    wire zero_work_breach = has_force_work && claim_zero_work;
+    wire zero_work_breach = has_motion && claim_zero_work;
     wire rest_work_breach = (!has_motion) && claim_work_at_rest;
 
     wire [18:0] paid_diss_sh = ({3'd0, paid_diss} << tau_shift);
@@ -185,7 +185,8 @@ module punkt_og_bane_sluice (
                       zero_work_breach || rest_work_breach || (!diss_ok) ||
                       hazard_in || req_raw_readout || req_d2_undo || (ky2_upper_leak != 8'd0);
 
-    wire clean_l01 = (l01_token == L01_MAGIC) && (!hazard_in) && (!req_raw_readout) && (!req_d2_undo);
+    wire pulse_fault = hazard_in || req_raw_readout || claim_zero_work || claim_work_at_rest || req_d2_undo || (ky2_upper_leak != 8'd0);
+    wire clean_l01   = tick_ok && (l01_token == L01_MAGIC) && (!pulse_fault);
     wire [15:0] next_cnt = (seal_cnt_q < SEAL_CYCLES) ? (seal_cnt_q + 16'd1) : SEAL_CYCLES;
     wire [15:0] next_epoch = (epoch_q < 16'hFFFF) ? (epoch_q + 16'd1) : 16'hFFFF;
 
@@ -221,10 +222,8 @@ module punkt_og_bane_sluice (
             seal_cnt_d     = 16'd0;
             if (clean_l01) begin
                 kill_latched_d = 1'b0;
-                if ((tick_in > last_tick_q) || (last_tick_q == 16'hFFFF)) begin
-                    last_tick_d = tick_in;
-                end
-                wal_tag_d = wal_hold_anchor;
+                last_tick_d    = tick_in;
+                wal_tag_d      = wal_hold_anchor;
             end else begin
                 kill_latched_d = 1'b1;
                 wal_tag_d      = wal_kill_anchor;
@@ -234,13 +233,17 @@ module punkt_og_bane_sluice (
             open_latched_d = 1'b0;
             seal_cnt_d     = 16'd0;
         end else if (op_mode == OP_FRISCH_PULSE) begin
-            if (hazard_in || req_raw_readout || req_d2_undo || (ky2_upper_leak != 8'd0)) begin
+            if (pulse_fault) begin
                 kill_latched_d = 1'b1;
                 cand_armed_d   = 1'b0;
                 open_latched_d = 1'b0;
                 seal_cnt_d     = 16'd0;
                 wal_tag_d      = wal_kill_anchor;
-            end else if (cand_armed_q) begin
+            end else begin
+                if (tick_ok) begin
+                    last_tick_d = tick_in;
+                end
+                if (cand_armed_q) begin
                 seal_cnt_d = next_cnt;
                 if ((next_cnt >= SEAL_CYCLES) && wal_fsync_ack) begin
                     wal_tag_d      = wal_open_cand;
@@ -250,6 +253,7 @@ module punkt_og_bane_sluice (
                     open_latched_d = 1'b1;
                 end else begin
                     open_latched_d = 1'b0;
+                end
                 end
             end
         end else begin
@@ -310,5 +314,6 @@ module punkt_og_bane_sluice (
     assign cand_armed_out   = cand_armed_q;
     assign kill_latched_out = kill_latched_q;
     assign epoch_out        = epoch_q;
+    assign last_tick_out    = last_tick_q;
     assign wal_tag_out      = wal_tag_q;
 endmodule

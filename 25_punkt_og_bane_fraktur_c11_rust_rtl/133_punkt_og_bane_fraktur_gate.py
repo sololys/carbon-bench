@@ -3,7 +3,7 @@
 Cell 25: Punkt-og-Bane Fracture Compiler Sluice (BAR _|_ NLK & 400 Frisch Cycles) on UPduino v3.1 @ 24.00 MHz.
 Welds shut 6 fractures: endpoint-only fallacy & float sqrt slew, unlatched KILL, premature raw readout (Primtegn-kuttet),
 Null-Arbeids-Illusjonen / Rev^2 / KY^2 / underpaid quadratic dissipation, fake constant 400-cycle log, and Punkt^2 rest bluff
-(25/25 XOR == 0 across C11 + POSIX fsync, #![no_std] Rust, RTL, Yosys -abc9 gate-level, and 24 MHz STA).
+(28/28 XOR == 0 across C11 + POSIX fsync, #![no_std] Rust, RTL, Yosys -abc9 gate-level, and 24 MHz STA).
 Authority: NONE (0.00 V DC L1/L1.5 deterministic software & FPGA synthesis/STA witness).
 """
 
@@ -75,9 +75,9 @@ class TestPunktOgBaneFrakturSluice(unittest.TestCase):
                 ln for ln in subprocess.check_output([str(ub_bin)], cwd=t, text=True).splitlines()
                 if pat.search(ln)
             ]
-            self.assertEqual(len(c_lines), 25)
+            self.assertEqual(len(c_lines), 28)
             self.assertEqual(c_lines, ub_lines)
-            self.assertEqual((t / "pob_wal_25x16.bin").stat().st_size, 400)
+            self.assertEqual((t / "pob_wal_28x16.bin").stat().st_size, 448)
 
             if shutil.which("rustc"):
                 rlib = t / "libpunkt_og_bane_sluice.rlib"

@@ -41,7 +41,7 @@ static void init_default_arm(pob_step_in_t *p, uint16_t tick, int16_t x0, int16_
     p->l01_token          = 0u;
 }
 
-static void build_vectors(vec_spec_t v[25]) {
+static void build_vectors(vec_spec_t v[28]) {
     /* V01: Arm valid path 0 -> 8 -> 16 -> 24 (L=24, sq=576); seal_cnt = 1, CAUSAL_HOLD (0 mV) */
     init_default_arm(&v[0].inp, 1u, 0, 8, 16, 24);
     v[0].repeat_pulses = 1u;
@@ -176,21 +176,39 @@ static void build_vectors(vec_spec_t v[25]) {
     /* V25: Lawful round-trip helix lift 24->40->24->24 (dx=0, L=32, sq=1024) + 399 Frisch pulses w/ fsync -> OPEN (epoch=2, anchor=24) */
     init_default_arm(&v[24].inp, 25u, 24, 40, 24, 24);
     v[24].repeat_pulses = 1u;
+
+    /* V26: Null-Work Illusion at force_n == 0 on finite-time move (24->32->24->24, L=16) with claim_zero_work=1 -> sticky KILL */
+    init_default_arm(&v[25].inp, 26u, 24, 32, 24, 24);
+    v[25].inp.force_n = 0;
+    v[25].inp.claim_zero_work = 1u;
+    v[25].repeat_pulses = 1u;
+
+    /* V27: Anti-replay check on OP_L01_RECOVER: valid token but stale tick_in=20 <= last_tick(25) -> stays KILL */
+    init_default_arm(&v[26].inp, 20u, 24, 24, 24, 24);
+    v[26].inp.op_mode = POB_OP_L01_RECOVER;
+    v[26].inp.l01_token = POB_L01_TOKEN_MAGIC;
+    v[26].repeat_pulses = 1u;
+
+    /* V28: Fresh OP_L01_RECOVER at tick_in=28 > 25 -> returns strictly to HOLD (0 mV, anchor=24, epoch=2) */
+    init_default_arm(&v[27].inp, 28u, 24, 24, 24, 24);
+    v[27].inp.op_mode = POB_OP_L01_RECOVER;
+    v[27].inp.l01_token = POB_L01_TOKEN_MAGIC;
+    v[27].repeat_pulses = 1u;
 }
 
 int main(void) {
-    vec_spec_t vecs[25];
+    vec_spec_t vecs[28];
     build_vectors(vecs);
 
     pob_sluice_state_t st;
     pob_sluice_init(&st);
 
-    int fd = open("pob_wal_25x16.bin", O_CREAT | O_TRUNC | O_WRONLY, 0600);
+    int fd = open("pob_wal_28x16.bin", O_CREAT | O_TRUNC | O_WRONLY, 0600);
     if (fd < 0) {
         return 1;
     }
 
-    for (unsigned i = 0u; i < 25u; ++i) {
+    for (unsigned i = 0u; i < 28u; ++i) {
         pob_step_out_t out = {0u, 0u, 0, 0u, 0u, 0u, 0u, 0u};
         for (uint16_t r = 0u; r < vecs[i].repeat_pulses; ++r) {
             out = pob_sluice_step(&st, &vecs[i].inp);

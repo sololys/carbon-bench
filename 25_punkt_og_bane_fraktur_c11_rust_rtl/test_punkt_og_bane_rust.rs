@@ -38,7 +38,7 @@ fn default_arm(tick: u16, x0: i16, x1: i16, x2: i16, x3: i16) -> PobStepIn {
 }
 
 fn main() {
-    let mut vecs: [(PobStepIn, u16); 25] = [(default_arm(1, 0, 8, 16, 24), 1); 25];
+    let mut vecs: [(PobStepIn, u16); 28] = [(default_arm(1, 0, 8, 16, 24), 1); 28];
 
     vecs[0] = (default_arm(1, 0, 8, 16, 24), 1);
 
@@ -144,6 +144,21 @@ fn main() {
     vecs[23] = (v24, 1);
 
     vecs[24] = (default_arm(25, 24, 40, 24, 24), 1);
+
+    let mut v26 = default_arm(26, 24, 32, 24, 24);
+    v26.force_n = 0;
+    v26.claim_zero_work = 1;
+    vecs[25] = (v26, 1);
+
+    let mut v27 = default_arm(20, 24, 24, 24, 24);
+    v27.op_mode = POB_OP_L01_RECOVER;
+    v27.l01_token = POB_L01_TOKEN_MAGIC;
+    vecs[26] = (v27, 1);
+
+    let mut v28 = default_arm(28, 24, 24, 24, 24);
+    v28.op_mode = POB_OP_L01_RECOVER;
+    v28.l01_token = POB_L01_TOKEN_MAGIC;
+    vecs[27] = (v28, 1);
 
     let mut st = PobSluiceState::new();
     for (idx, (inp, rep)) in vecs.iter().enumerate() {

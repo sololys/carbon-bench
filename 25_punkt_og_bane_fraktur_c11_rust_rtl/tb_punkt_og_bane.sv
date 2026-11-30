@@ -26,6 +26,7 @@ module tb_punkt_og_bane;
     wire               cand_armed_out;
     wire               kill_latched_out;
     wire       [15:0]  epoch_out;
+    wire       [15:0]  last_tick_out;
     wire       [31:0]  wal_tag_out;
 
     always #5 clk = ~clk;
@@ -66,6 +67,7 @@ module tb_punkt_og_bane;
         .cand_armed_out(cand_armed_out),
         .kill_latched_out(kill_latched_out),
         .epoch_out(epoch_out),
+        .last_tick_out(last_tick_out),
         .wal_tag_out(wal_tag_out)
     );
 
@@ -162,6 +164,9 @@ module tb_punkt_og_bane;
         op_mode = 2'd1; wal_fsync_ack = 1'b1;
         pulse_n(399);
         print_vec(25);
+        /* V26 */ set_defaults(16'd26, 24, 32, 24, 24); force_n = 16'sd0; claim_zero_work = 1'b1; pulse_n(1); print_vec(26);
+        /* V27 */ set_defaults(16'd20, 24, 24, 24, 24); op_mode = 2'd2; l01_token = 32'h5249534F; pulse_n(1); print_vec(27);
+        /* V28 */ set_defaults(16'd28, 24, 24, 24, 24); op_mode = 2'd2; l01_token = 32'h5249534F; pulse_n(1); print_vec(28);
 
         $finish;
     end

@@ -155,18 +155,20 @@ impl PobSluiceState {
         let mode = inp.op_mode & 0x03;
 
         if mode == POB_OP_L01_RECOVER {
-            let clean_l01 = inp.l01_token == POB_L01_TOKEN_MAGIC
+            let clean_l01 = inp.tick_in > self.last_tick
+                && inp.l01_token == POB_L01_TOKEN_MAGIC
                 && inp.hazard_in == 0
                 && inp.req_raw_readout == 0
-                && inp.req_d2_undo == 0;
+                && inp.claim_zero_work == 0
+                && inp.claim_work_at_rest == 0
+                && inp.req_d2_undo == 0
+                && inp.ky2_upper_leak == 0;
             if clean_l01 {
                 self.kill_latched = 0;
                 self.cand_armed = 0;
                 self.open_latched = 0;
                 self.seal_cnt = 0;
-                if inp.tick_in > self.last_tick || self.last_tick == 0xFFFF {
-                    self.last_tick = inp.tick_in;
-                }
+                self.last_tick = inp.tick_in;
                 self.wal_tag = wal_mix(self.wal_tag, inp.tick_in, self.anchor_x as u16, self.epoch, POB_GATE_HOLD);
             } else {
                 self.kill_latched = 1;
@@ -180,13 +182,23 @@ impl PobSluiceState {
             self.open_latched = 0;
             self.seal_cnt = 0;
         } else if mode == POB_OP_FRISCH_PULSE {
-            if inp.hazard_in != 0 || inp.req_raw_readout != 0 || inp.req_d2_undo != 0 || inp.ky2_upper_leak != 0 {
+            if inp.hazard_in != 0
+                || inp.req_raw_readout != 0
+                || inp.claim_zero_work != 0
+                || inp.claim_work_at_rest != 0
+                || inp.req_d2_undo != 0
+                || inp.ky2_upper_leak != 0
+            {
                 self.kill_latched = 1;
                 self.cand_armed = 0;
                 self.open_latched = 0;
                 self.seal_cnt = 0;
                 self.wal_tag = wal_mix(self.wal_tag, inp.tick_in, self.anchor_x as u16, self.epoch, POB_GATE_KILL);
-            } else if self.cand_armed != 0 {
+            } else {
+                if inp.tick_in > self.last_tick {
+                    self.last_tick = inp.tick_in;
+                }
+                if self.cand_armed != 0 {
                 let next_cnt = if self.seal_cnt < POB_SEAL_CYCLES { self.seal_cnt + 1 } else { POB_SEAL_CYCLES };
                 self.seal_cnt = next_cnt;
                 if next_cnt >= POB_SEAL_CYCLES && inp.wal_fsync_ack != 0 {
@@ -198,6 +210,7 @@ impl PobSluiceState {
                     self.open_latched = 1;
                 } else {
                     self.open_latched = 0;
+                }
                 }
             }
         } else {
@@ -233,8 +246,7 @@ impl PobSluiceState {
 
             let force_ok = inp.force_n >= 0;
             let has_motion = l_path > 0;
-            let has_force_work = has_motion && inp.force_n > 0;
-            let zero_work_breach = has_force_work && inp.claim_zero_work != 0;
+            let zero_work_breach = has_motion && inp.claim_zero_work != 0;
             let rest_work_breach = !has_motion && inp.claim_work_at_rest != 0;
             let diss_ok = !has_motion || (l_path < 64 && ((inp.paid_diss as u32) << tau_sh) >= (pob_sq6(l_path) as u32));
 

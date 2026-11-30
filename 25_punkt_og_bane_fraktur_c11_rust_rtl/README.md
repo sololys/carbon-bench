@@ -1,6 +1,6 @@
 # Cell 25 — Punkt-og-Bane Fracture Compiler (`BAR` $\perp$ `NLK` & `400` Frisch Cycles)
 
-Deterministic `0 float`, `0 DSP` hardware-software fracture cell enforcing separation of endpoint validity ($x^* \in K$) from trajectory viability ($\gamma \subset \operatorname{Viab}(K)$) and asymmetric time-domain bifurcation across ISO C11, `#![no_std]` Rust, and `iCE40UP5K-SG48 @ 24.00 MHz` SystemVerilog RTL (`25 / 25 XOR == 0`).
+Deterministic `0 float`, `0 DSP` hardware-software fracture cell enforcing separation of endpoint validity ($x^* \in K$) from trajectory viability ($\gamma \subset \operatorname{Viab}(K)$) and asymmetric time-domain bifurcation across ISO C11, `#![no_std]` Rust, and `iCE40UP5K-SG48 @ 24.00 MHz` SystemVerilog RTL (`28 / 28 XOR == 0`).
 
 ## Six Fractures Caught and Welded Shut
 

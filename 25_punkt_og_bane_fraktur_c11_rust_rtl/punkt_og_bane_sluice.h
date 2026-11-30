@@ -179,18 +179,20 @@ static inline pob_step_out_t pob_sluice_step(pob_sluice_state_t *st, const pob_s
     uint8_t mode = (uint8_t)(in->op_mode & 0x03u);
 
     if (mode == POB_OP_L01_RECOVER) {
-        uint8_t clean_l01 = (in->l01_token == POB_L01_TOKEN_MAGIC) &&
+        uint8_t clean_l01 = (in->tick_in > st->last_tick) &&
+                            (in->l01_token == POB_L01_TOKEN_MAGIC) &&
                             (in->hazard_in == 0u) &&
                             (in->req_raw_readout == 0u) &&
-                            (in->req_d2_undo == 0u);
+                            (in->claim_zero_work == 0u) &&
+                            (in->claim_work_at_rest == 0u) &&
+                            (in->req_d2_undo == 0u) &&
+                            (in->ky2_upper_leak == 0u);
         if (clean_l01) {
             st->kill_latched = 0u;
             st->cand_armed   = 0u;
             st->open_latched = 0u;
             st->seal_cnt     = 0u;
-            if (in->tick_in > st->last_tick || st->last_tick == 0xFFFFu) {
-                st->last_tick = in->tick_in;
-            }
+            st->last_tick    = in->tick_in;
             st->wal_tag = pob_wal_mix(st->wal_tag, in->tick_in, (uint16_t)st->anchor_x, st->epoch, POB_GATE_HOLD);
         } else {
             st->kill_latched = 1u;
@@ -204,14 +206,20 @@ static inline pob_step_out_t pob_sluice_step(pob_sluice_state_t *st, const pob_s
         st->open_latched = 0u;
         st->seal_cnt     = 0u;
     } else if (mode == POB_OP_FRISCH_PULSE) {
-        if (in->hazard_in != 0u || in->req_raw_readout != 0u || in->req_d2_undo != 0u || (in->ky2_upper_leak != 0u)) {
+        if (in->hazard_in != 0u || in->req_raw_readout != 0u ||
+            in->claim_zero_work != 0u || in->claim_work_at_rest != 0u ||
+            in->req_d2_undo != 0u || (in->ky2_upper_leak != 0u)) {
             /* 1 < odot: 1-cycle immediate 0 mV crowbar without waiting for wal_fsync_ack */
             st->kill_latched = 1u;
             st->cand_armed   = 0u;
             st->open_latched = 0u;
             st->seal_cnt     = 0u;
             st->wal_tag = pob_wal_mix(st->wal_tag, in->tick_in, (uint16_t)st->anchor_x, st->epoch, POB_GATE_KILL);
-        } else if (st->cand_armed != 0u) {
+        } else {
+            if (in->tick_in > st->last_tick) {
+                st->last_tick = in->tick_in;
+            }
+            if (st->cand_armed != 0u) {
             uint16_t next_cnt = (st->seal_cnt < POB_SEAL_CYCLES) ? (uint16_t)(st->seal_cnt + 1u) : POB_SEAL_CYCLES;
             st->seal_cnt = next_cnt;
             if (next_cnt >= POB_SEAL_CYCLES && in->wal_fsync_ack != 0u) {
@@ -224,6 +232,7 @@ static inline pob_step_out_t pob_sluice_step(pob_sluice_state_t *st, const pob_s
                 st->open_latched = 1u;
             } else {
                 st->open_latched = 0u;
+            }
             }
         }
     } else {
@@ -257,8 +266,7 @@ static inline pob_step_out_t pob_sluice_step(pob_sluice_state_t *st, const pob_s
 
         uint8_t force_ok = (in->force_n >= 0) ? 1u : 0u;
         uint8_t has_motion = (l_path > 0u) ? 1u : 0u;
-        uint8_t has_force_work = (has_motion && in->force_n > 0) ? 1u : 0u;
-        uint8_t zero_work_breach = (has_force_work && in->claim_zero_work != 0u) ? 1u : 0u;
+        uint8_t zero_work_breach = (has_motion && in->claim_zero_work != 0u) ? 1u : 0u;
         uint8_t rest_work_breach = (!has_motion && in->claim_work_at_rest != 0u) ? 1u : 0u;
         uint8_t diss_ok = (!has_motion) || ((l_path < 64u) && (((uint32_t)in->paid_diss << tau_sh) >= (uint32_t)pob_sq6(l_path)));
 
