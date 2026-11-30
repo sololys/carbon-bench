@@ -1,0 +1,27 @@
+# ==============================================================================
+# carbon-bench // Cell 22 — Physical Constraint File (.pcf) for UPduino v3.1 (iCE40UP5K-SG48)
+# Target Top : upduino_dw3000_l3_top (24.00 MHz internal SB_HFOSC CLKHF_DIV=0b01)
+# Note       : Avoids pins 14..17 (onboard SPI NOR Flash + FT232H programmer!)
+# ==============================================================================
+
+# Physical Active-Low Reset, Level 01 Key-Switch & Copper E-Stop (internal pullup)
+set_io -pullup yes rst_n_pin            10
+set_io -pullup yes l01_key_clear_n_pin  25
+set_io -pullup yes async_kill_n_pin     28
+
+# Dedicated Slave SPI Mode 0 on Bank 2 User Header J2 (zero Flash contention)
+set_io spi_cs_n                         2
+set_io spi_sck                          3
+set_io spi_mosi                         4
+set_io spi_miso                         6
+
+# Primary-Side Galvanic Optocoupler & Oscilloscope Trigger Outputs (Primary GND)
+set_io optocoupler_open_pin             27
+set_io kill_crowbar_pin                 31
+set_io trap_latched_pin                 32
+set_io spi_err_pin                      34
+
+# Dedicated Open-Drain RGB Sink Pads Driven by Hard IP SB_RGBA_DRV
+set_io led_rgb0_g                       39
+set_io led_rgb1_b                       40
+set_io led_rgb2_r                       41

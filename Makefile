@@ -1,16 +1,16 @@
-# carbon-bench — Deterministisk bruddprøve-benk (0 float, 0 eksterne pakker)
+# carbon-bench — Deterministic Fracture-Test Workbench (0 float, 0 external deps)
 .PHONY: verify verify-all c11 cpp17 rust py leak-check clean
 
 verify: verify-all
 
 verify-all: leak-check c11 cpp17 rust py
-	@echo "[PASS] Alle 21 celler verifisert (C11 + C++17 + Rust + RTL + iCE40 + AVR + Python)."
+	@echo "[PASS] All 22 fracture cells verified (C11 + C++17 + Rust + RTL + iCE40 STA + AVR + Python)."
 
 leak-check:
 	@! grep -rnE "(/home/sololyset|AGENTS\.md|00_KANONISK_KJERNE|03_ENGINES|04_REALITY_FORGE|05_PATENTS|06_RESEARCH|07_BOKHYLLA|09_SYSTEM|CARBON/|Gemini-Core|SPEC-[0-9]{3})" \
 		--exclude="Makefile" --exclude-dir=".git" --exclude-dir="__pycache__" . \
-		|| (echo "[FAIL] Privat sti eller intern referanse funnet." && exit 1)
-	@echo "[PASS] 0 LEAKS bekreftet."
+		|| (echo "[FAIL] Private path or internal reference found." && exit 1)
+	@echo "[PASS] 0 LEAKS confirmed."
 
 c11:
 	$(MAKE) -C 01_omega_interlock_c11 test
@@ -45,6 +45,7 @@ py:
 	python3 -B 19_atomic_sluice_3600_c11_rtl/120_atomic_sluice_3600_gate.py
 	python3 -B 20_de_rham_curvilinear_nabla_c11_rtl/121_122_de_rham_curvilinear_nabla_gate.py
 	python3 -B 21_arithmetic_codex_c11_rust_rtl/123_arithmetic_codex_gate.py
+	python3 -B 22_dw3000_l3_upduino_24mhz_c11_rust_rtl/128_dw3000_l3_upduino_24mhz_gate.py
 
 clean:
 	$(MAKE) -C 01_omega_interlock_c11 clean
