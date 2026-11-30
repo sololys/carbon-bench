@@ -1,0 +1,187 @@
+`timescale 1ns / 1ps
+
+module iks_rfm_etor_ifm_sluice (
+    input  logic               clk,
+    input  logic               rst_n,
+    input  logic               step_en,
+
+    input  logic        [15:0] tick_in,
+    input  logic        [15:0] s_a,
+    input  logic        [15:0] s_b,
+    input  logic        [15:0] m_ab,
+    input  logic        [15:0] m_ba,
+    input  logic        [31:0] rfm_fault_xor,
+    input  logic        [15:0] tag_sym,
+    input  logic        [15:0] tag_ctl,
+    input  logic        [15:0] tag_hw,
+    input  logic        [15:0] cand_ifm_mask,
+    input  logic        [15:0] ifm_clear_mask,
+    input  logic signed [15:0] g_barrier,
+    input  logic        [15:0] pi_risk,
+    input  logic        [15:0] tau_limit,
+    input  logic        [15:0] latency_ticks,
+    input  logic        [15:0] paid_heat_krj,
+    input  logic        [15:0] w_ext_id,
+    input  logic               claim_d2_reversible,
+    input  logic               req_raw_export,
+    input  logic               l01_reset_stb,
+    input  logic        [31:0] l01_token,
+
+    output logic        [7:0]  gate_state_out,
+    output logic               actuate_5v_out,
+    output logic               rfm_p_out,
+    output logic        [15:0] ifm_fuse_out,
+    output logic               kill_latched_out,
+    output logic               trap_latched_out,
+    output logic        [15:0] commit_count_out,
+    output logic        [31:0] wal_tag_out
+);
+    localparam logic [7:0]  IREI_GATE_KILL      = 8'h00;
+    localparam logic [7:0]  IREI_GATE_HOLD      = 8'h3C;
+    localparam logic [7:0]  IREI_GATE_TRAP      = 8'h5A;
+    localparam logic [7:0]  IREI_GATE_OPEN      = 8'hA5;
+    localparam logic [15:0] IREI_LAT_ACTIVE_MAX = 16'd25000;
+    localparam logic [15:0] IREI_LAT_LOCKED_MAX = 16'd30000;
+    localparam logic [31:0] IREI_L01_MAGIC      = 32'h5249534F;
+    localparam logic [31:0] IREI_WAL_GENESIS    = 32'h811C9DC5;
+
+    (* keep = "true" *) logic [31:0] rfm_a;
+    (* keep = "true" *) logic [31:0] rfm_b;
+    (* keep = "true" *) logic        rfm_p;
+    (* keep = "true" *) logic [15:0] ifm_fuse_q;
+
+    logic [15:0] last_tick;
+    logic [15:0] rosetta_tag_q;
+    logic [15:0] cand_ifm_q;
+    logic        kill_latched;
+    logic        trap_latched;
+    logic [15:0] commit_count;
+    logic [31:0] wal_tag;
+
+    /* Forward Feistel (Beat P=0) */
+    wire [15:0] sb_masked = s_b & m_ba;
+    wire [15:0] rot_sb    = {sb_masked[10:0], sb_masked[15:11]};
+    wire [15:0] t_a       = s_a ^ rot_sb;
+    wire [15:0] ta_masked = t_a & m_ab;
+    wire [15:0] rot_ta    = {ta_masked[4:0], ta_masked[15:5]};
+    wire [15:0] t_b       = s_b ^ rot_ta;
+    wire [31:0] fwd_word  = {t_a, t_b};
+
+    /* Inverse Feistel (Beat P=1) */
+    wire [31:0] rx_b      = rfm_b ^ rfm_fault_xor;
+    wire [15:0] r_a       = rx_b[31:16];
+    wire [15:0] r_b       = rx_b[15:0];
+    wire [15:0] ra_masked = r_a & m_ab;
+    wire [15:0] rot_ra    = {ra_masked[4:0], ra_masked[15:5]};
+    wire [15:0] u_b       = r_b ^ rot_ra;
+    wire [15:0] ub_masked = u_b & m_ba;
+    wire [15:0] rot_ub    = {ub_masked[10:0], ub_masked[15:11]};
+    wire [15:0] u_a       = r_a ^ rot_ub;
+    wire [31:0] rec_word  = {u_a, u_b};
+
+    /* Monotonic IFM OR-fuse delta & balanced popcount tree */
+    wire [15:0] delta_ifm = cand_ifm_q & (~ifm_fuse_q);
+    wire [2:0]  p0 = {2'd0, delta_ifm[0]}  + {2'd0, delta_ifm[1]}  + {2'd0, delta_ifm[2]}  + {2'd0, delta_ifm[3]};
+    wire [2:0]  p1 = {2'd0, delta_ifm[4]}  + {2'd0, delta_ifm[5]}  + {2'd0, delta_ifm[6]}  + {2'd0, delta_ifm[7]};
+    wire [2:0]  p2 = {2'd0, delta_ifm[8]}  + {2'd0, delta_ifm[9]}  + {2'd0, delta_ifm[10]} + {2'd0, delta_ifm[11]};
+    wire [2:0]  p3 = {2'd0, delta_ifm[12]} + {2'd0, delta_ifm[13]} + {2'd0, delta_ifm[14]} + {2'd0, delta_ifm[15]};
+    wire [4:0]  delta_pop = ({2'd0, p0} + {2'd0, p1}) + ({2'd0, p2} + {2'd0, p3});
+    wire [15:0] pop16     = {11'd0, delta_pop};
+    wire [15:0] req_heat  = (pop16 << 11) + (pop16 << 9) + (pop16 << 8) +
+                            (pop16 << 5)  + (pop16 << 2) + (pop16 << 1);
+
+    wire [15:0] fuse_next = ifm_fuse_q | delta_ifm;
+    wire [31:0] mix_in    = wal_tag ^ rfm_a ^ {rosetta_tag_q, fuse_next};
+    wire [31:0] wal_next  = {mix_in[24:0], mix_in[31:25]} + {16'd0, w_ext_id};
+
+    /* Hard-kill guards */
+    wire bad_tick  = (tick_in <= last_tick);
+    wire bad_ros   = (tag_sym != tag_ctl) || (tag_ctl != tag_hw) || (rfm_p && (tag_sym != rosetta_tag_q));
+    wire bad_ifm   = ((ifm_clear_mask & ifm_fuse_q) != 16'd0);
+    wire bad_p1_k  = rfm_p && ((g_barrier >= 16'sd0) || (latency_ticks > IREI_LAT_LOCKED_MAX));
+    wire hard_kill = bad_tick || claim_d2_reversible || req_raw_export || bad_ros || bad_ifm || bad_p1_k;
+    wire l01_ok    = l01_reset_stb && (l01_token == IREI_L01_MAGIC);
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            last_tick        <= 16'd0;
+            rfm_a            <= 32'd0;
+            rfm_b            <= 32'd0;
+            rfm_p            <= 1'b0;
+            rosetta_tag_q    <= 16'd0;
+            cand_ifm_q       <= 16'd0;
+            ifm_fuse_q       <= 16'd0;
+            kill_latched     <= 1'b0;
+            trap_latched     <= 1'b0;
+            commit_count     <= 16'd0;
+            wal_tag          <= IREI_WAL_GENESIS;
+            gate_state_out   <= IREI_GATE_HOLD;
+            actuate_5v_out   <= 1'b0;
+        end else if (step_en) begin
+            if (!bad_tick) begin
+                last_tick <= tick_in;
+            end
+
+            if (hard_kill) begin
+                kill_latched   <= 1'b1;
+                rfm_p          <= 1'b0;
+                gate_state_out <= IREI_GATE_KILL;
+                actuate_5v_out <= 1'b0;
+            end else if (kill_latched) begin
+                if (l01_ok) begin
+                    kill_latched   <= 1'b0;
+                    trap_latched   <= 1'b0;
+                    rfm_p          <= 1'b0;
+                    gate_state_out <= IREI_GATE_HOLD;
+                end else begin
+                    gate_state_out <= IREI_GATE_KILL;
+                end
+                actuate_5v_out <= 1'b0;
+            end else if (trap_latched) begin
+                if (l01_ok) begin
+                    trap_latched   <= 1'b0;
+                    rfm_p          <= 1'b0;
+                    gate_state_out <= IREI_GATE_HOLD;
+                end else begin
+                    gate_state_out <= IREI_GATE_TRAP;
+                end
+                actuate_5v_out <= 1'b0;
+            end else if (!rfm_p) begin
+                rfm_a          <= {s_a, s_b};
+                rfm_b          <= fwd_word;
+                rosetta_tag_q  <= tag_sym;
+                cand_ifm_q     <= cand_ifm_mask;
+                rfm_p          <= 1'b1;
+                gate_state_out <= IREI_GATE_HOLD;
+                actuate_5v_out <= 1'b0;
+            end else begin
+                rfm_p <= 1'b0;
+                if (rec_word != rfm_a) begin
+                    trap_latched   <= 1'b1;
+                    gate_state_out <= IREI_GATE_TRAP;
+                    actuate_5v_out <= 1'b0;
+                end else if ((latency_ticks > IREI_LAT_ACTIVE_MAX) || (pi_risk >= tau_limit)) begin
+                    trap_latched   <= 1'b1;
+                    gate_state_out <= IREI_GATE_TRAP;
+                    actuate_5v_out <= 1'b0;
+                end else if ((w_ext_id == 16'd0) || (paid_heat_krj < req_heat)) begin
+                    gate_state_out <= IREI_GATE_HOLD;
+                    actuate_5v_out <= 1'b0;
+                end else begin
+                    ifm_fuse_q     <= fuse_next;
+                    commit_count   <= commit_count + 16'd1;
+                    wal_tag        <= wal_next;
+                    gate_state_out <= IREI_GATE_OPEN;
+                    actuate_5v_out <= 1'b1;
+                end
+            end
+        end
+    end
+
+    assign rfm_p_out        = rfm_p;
+    assign ifm_fuse_out     = ifm_fuse_q;
+    assign kill_latched_out = kill_latched;
+    assign trap_latched_out = trap_latched;
+    assign commit_count_out = commit_count;
+    assign wal_tag_out      = wal_tag;
+endmodule

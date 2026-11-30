@@ -1,0 +1,199 @@
+`timescale 1ns / 1ps
+
+module upduino_iks_rfm_ifm_top (
+    input  wire rst_n_pin,
+    input  wire l01_key_clear_n_pin,
+    input  wire async_kill_n_pin,
+
+    input  wire spi_cs_n,
+    input  wire spi_sck,
+    input  wire spi_mosi,
+    output wire spi_miso,
+
+    output wire optocoupler_open_pin,
+    output wire kill_crowbar_pin,
+    output wire trap_latched_pin,
+    output wire spi_err_pin,
+
+    output wire led_rgb0_g,
+    output wire led_rgb1_b,
+    output wire led_rgb2_r
+);
+    wire clk_24m;
+`ifdef SIM
+    reg sim_clk = 1'b0;
+    always #20.833 sim_clk = ~sim_clk;
+    assign clk_24m = sim_clk;
+`else
+    SB_HFOSC #(
+        .CLKHF_DIV("0b01")
+    ) u_hfosc (
+        .CLKHFPU(1'b1),
+        .CLKHFEN(1'b1),
+        .CLKHF(clk_24m)
+    );
+`endif
+
+    /* Sub-cycle copper E-stop latch (async_kill_n_pin low trips immediately) */
+    logic estop_latched;
+    always_ff @(posedge clk_24m or negedge async_kill_n_pin) begin
+        if (!async_kill_n_pin) begin
+            estop_latched <= 1'b1;
+        end else if (!rst_n_pin) begin
+            estop_latched <= 1'b0;
+        end
+    end
+
+    /* 2-FF synchronizers on SPI lines & key switch */
+    logic [2:0] cs_sync, sck_sync;
+    logic [1:0] mosi_sync, key_sync;
+    always_ff @(posedge clk_24m or negedge rst_n_pin) begin
+        if (!rst_n_pin) begin
+            cs_sync   <= 3'b111;
+            sck_sync  <= 3'b000;
+            mosi_sync <= 2'b00;
+            key_sync  <= 2'b11;
+        end else begin
+            cs_sync   <= {cs_sync[1:0], spi_cs_n};
+            sck_sync  <= {sck_sync[1:0], spi_sck};
+            mosi_sync <= {mosi_sync[0], spi_mosi};
+            key_sync  <= {key_sync[0], l01_key_clear_n_pin};
+        end
+    end
+
+    wire cs_rise  = (cs_sync[2:1] == 2'b01);
+    wire cs_fall  = (cs_sync[2:1] == 2'b10);
+    wire sck_rise = (!cs_sync[1]) && (sck_sync[2:1] == 2'b01);
+    wire sck_fall = (!cs_sync[1]) && (sck_sync[2:1] == 2'b10);
+
+    /* 64-bit compact command frame: [tick:16][s_a:16][cand_ifm:8][flags_heat:8][crc16:16] */
+    logic [63:0] rx_shreg;
+    logic [63:0] tx_shreg;
+    logic [6:0]  bit_cnt;
+    logic [15:0] crc_reg;
+    logic        frame_err;
+    logic        step_pulse;
+    logic [47:0] cmd_latched;
+
+    wire [7:0]  gate_state_w;
+    wire        actuate_5v_w;
+    wire        rfm_p_w;
+    wire [15:0] ifm_fuse_w;
+    wire        kill_latched_w;
+    wire        trap_latched_w;
+    wire [15:0] commit_count_w;
+    wire [31:0] wal_tag_w;
+
+    wire crc_fb = crc_reg[15] ^ mosi_sync[1];
+    wire [15:0] crc_next = {crc_reg[14:0], 1'b0} ^ (crc_fb ? 16'h1021 : 16'h0000);
+
+    always_ff @(posedge clk_24m or negedge rst_n_pin) begin
+        if (!rst_n_pin) begin
+            rx_shreg    <= 64'd0;
+            tx_shreg    <= 64'd0;
+            bit_cnt     <= 7'd0;
+            crc_reg     <= 16'hFFFF;
+            frame_err   <= 1'b0;
+            step_pulse  <= 1'b0;
+            cmd_latched <= 48'd0;
+        end else begin
+            step_pulse <= 1'b0;
+            if (cs_fall) begin
+                bit_cnt  <= 7'd0;
+                crc_reg  <= 16'hFFFF;
+                tx_shreg <= {gate_state_w, 5'd0, rfm_p_w, trap_latched_w, kill_latched_w, ifm_fuse_w, wal_tag_w};
+            end else if (sck_rise) begin
+                rx_shreg <= {rx_shreg[62:0], mosi_sync[1]};
+                crc_reg  <= crc_next;
+                if (bit_cnt < 7'd65) begin
+                    bit_cnt <= bit_cnt + 7'd1;
+                end
+            end else if (sck_fall) begin
+                tx_shreg <= {tx_shreg[62:0], 1'b0};
+            end else if (cs_rise) begin
+                if ((bit_cnt == 7'd64) && (crc_reg == 16'h0000)) begin
+                    cmd_latched <= rx_shreg[63:16];
+                    step_pulse  <= 1'b1;
+                    frame_err   <= 1'b0;
+                end else begin
+                    frame_err   <= 1'b1;
+                end
+            end
+        end
+    end
+
+    assign spi_miso = (!cs_sync[1]) ? tx_shreg[63] : 1'b0;
+
+    /* Unpack compact 48-bit verified payload into elementary sluice */
+    wire [15:0] tick_w       = cmd_latched[47:32];
+    wire [15:0] sa_w         = cmd_latched[31:16];
+    wire [15:0] cand_ifm_w   = {8'd0, cmd_latched[15:8]};
+    wire        w_ext_en     = cmd_latched[7];
+    wire        raw_req_en   = cmd_latched[6];
+    wire        ifm_clr_en   = cmd_latched[5];
+    wire        l01_stb_en   = cmd_latched[4] && (!key_sync[1]);
+    wire [15:0] paid_heat_w  = {4'd0, cmd_latched[3:0]} << 11; /* multiples of 2048 krJ */
+
+    iks_rfm_etor_ifm_sluice u_core (
+        .clk(clk_24m),
+        .rst_n(rst_n_pin),
+        .step_en(step_pulse),
+        .tick_in(tick_w),
+        .s_a(sa_w),
+        .s_b(sa_w ^ 16'h5A5A),
+        .m_ab(16'hFFFF),
+        .m_ba(16'hFFFF),
+        .rfm_fault_xor(32'd0),
+        .tag_sym(16'hA55A),
+        .tag_ctl(16'hA55A),
+        .tag_hw(16'hA55A),
+        .cand_ifm_mask(cand_ifm_w),
+        .ifm_clear_mask(ifm_clr_en ? 16'h0001 : 16'h0000),
+        .g_barrier(-16'sd50),
+        .pi_risk(16'd120),
+        .tau_limit(16'd500),
+        .latency_ticks(16'd12000),
+        .paid_heat_krj(paid_heat_w),
+        .w_ext_id(w_ext_en ? 16'h1001 : 16'h0000),
+        .claim_d2_reversible(1'b0),
+        .req_raw_export(raw_req_en),
+        .l01_reset_stb(l01_stb_en),
+        .l01_token(l01_stb_en ? 32'h5249534F : 32'd0),
+        .gate_state_out(gate_state_w),
+        .actuate_5v_out(actuate_5v_w),
+        .rfm_p_out(rfm_p_w),
+        .ifm_fuse_out(ifm_fuse_w),
+        .kill_latched_out(kill_latched_w),
+        .trap_latched_out(trap_latched_w),
+        .commit_count_out(commit_count_w),
+        .wal_tag_out(wal_tag_w)
+    );
+
+    wire safe_open = actuate_5v_w && (!estop_latched) && async_kill_n_pin && (!frame_err);
+    assign optocoupler_open_pin = safe_open;
+    assign kill_crowbar_pin     = kill_latched_w || estop_latched || (!async_kill_n_pin);
+    assign trap_latched_pin     = trap_latched_w;
+    assign spi_err_pin          = frame_err;
+
+`ifdef SIM
+    assign led_rgb0_g = ~safe_open;
+    assign led_rgb1_b = ~(gate_state_w == 8'h3C);
+    assign led_rgb2_r = ~(kill_latched_w || estop_latched);
+`else
+    SB_RGBA_DRV #(
+        .CURRENT_MODE("0b1"),
+        .RGB0_CURRENT("0b000001"),
+        .RGB1_CURRENT("0b000001"),
+        .RGB2_CURRENT("0b000001")
+    ) u_rgba (
+        .CURREN(1'b1),
+        .RGBLEDEN(1'b1),
+        .RGB0PWM(safe_open),
+        .RGB1PWM(gate_state_w == 8'h3C),
+        .RGB2PWM(kill_latched_w || estop_latched),
+        .RGB0(led_rgb0_g),
+        .RGB1(led_rgb1_b),
+        .RGB2(led_rgb2_r)
+    );
+`endif
+endmodule
