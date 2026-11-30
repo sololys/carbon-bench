@@ -34,6 +34,7 @@ module tb_iks_rfm_etor_ifm;
     wire                kill_latched_out;
     wire                trap_latched_out;
     wire         [15:0] commit_count_out;
+    wire         [15:0] last_tick_out;
     wire         [31:0] wal_tag_out;
 
     iks_rfm_etor_ifm_sluice dut (
@@ -60,6 +61,7 @@ module tb_iks_rfm_etor_ifm;
         .w_ext_id(w_ext_id),
         .claim_d2_reversible(claim_d2_reversible),
         .req_raw_export(req_raw_export),
+        .ext_hazard_in(1'b0),
         .l01_reset_stb(l01_reset_stb),
         .l01_token(l01_token),
         .gate_state_out(gate_state_out),
@@ -69,6 +71,7 @@ module tb_iks_rfm_etor_ifm;
         .kill_latched_out(kill_latched_out),
         .trap_latched_out(trap_latched_out),
         .commit_count_out(commit_count_out),
+        .last_tick_out(last_tick_out),
         .wal_tag_out(wal_tag_out)
     );
 
@@ -159,6 +162,8 @@ module tb_iks_rfm_etor_ifm;
         /* V23 */ set_nominal(16'd65535); m_ab = 16'h5555; run_vec(23);
         /* V24 */ set_nominal(16'd65535); run_vec(24);
         /* V25 */ set_nominal(16'd1); l01_reset_stb = 1'b1; l01_token = 32'h5249534F; run_vec(25);
+        /* V26 */ set_nominal(16'd50); req_raw_export = 1'b1; run_vec(26);
+        /* V27 */ set_nominal(16'd12); l01_reset_stb = 1'b1; l01_token = 32'h5249534F; run_vec(27);
 
         /* Verify RESET_logic != RESET_safety preserves ifm_fuse_out == 0x0007 */
         logic_rst_n = 1'b0;

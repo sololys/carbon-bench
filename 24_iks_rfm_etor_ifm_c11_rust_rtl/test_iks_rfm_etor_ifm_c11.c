@@ -51,9 +51,9 @@ int main(void) {
         return 1;
     }
 
-    /* 2. Run 25 canonical cycle-accurate vectors (V01..V25) + POSIX fsync binary WAL */
-    irei_step_in_t vecs[25];
-    for (int i = 0; i < 25; ++i) {
+    /* 2. Run 27 canonical cycle-accurate vectors (V01..V27) + POSIX fsync binary WAL */
+    irei_step_in_t vecs[27];
+    for (int i = 0; i < 27; ++i) {
         vecs[i] = make_nominal((uint16_t)(i + 1));
     }
 
@@ -100,12 +100,19 @@ int main(void) {
     /* V24: Saturation lockout at last_tick == 65535 without L01 key -> sticky KILL 0x00 */
     vecs[23].tick_in             = 65535u;
 
-    /* V25: Authenticated L01 key re-epochs last_tick -> 1, restoring HOLD while preserving fuse=0x0007 */
+    /* V25: Authenticated L01 key at saturation 0xFFFF re-epochs last_tick -> 1, restoring HOLD */
     vecs[24].tick_in             = 1u;
     vecs[24].l01_reset_stb       = 1u;
     vecs[24].l01_token           = IREI_L01_TOKEN_MAGIC;
 
-    int fd = open("irei_wal_25x16.bin", O_CREAT | O_TRUNC | O_WRONLY, 0644);
+    /* V26: Trip KILL at tick=50, then test V27 stale L01 replay at tick=12 <= 50 -> MUST stay KILL! */
+    vecs[25].tick_in             = 50u;
+    vecs[25].req_raw_export      = 1u;
+    vecs[26].tick_in             = 12u;
+    vecs[26].l01_reset_stb       = 1u;
+    vecs[26].l01_token           = IREI_L01_TOKEN_MAGIC;
+
+    int fd = open("irei_wal_27x16.bin", O_CREAT | O_TRUNC | O_WRONLY, 0644);
     if (fd < 0) {
         perror("open wal");
         return 1;
@@ -114,7 +121,7 @@ int main(void) {
     irei_sluice_state_t st;
     irei_sluice_init(&st);
 
-    for (int i = 0; i < 25; ++i) {
+    for (int i = 0; i < 27; ++i) {
         irei_step_out_t out = irei_sluice_step(&st, &vecs[i]);
         printf(
             "V%02d state=0x%02x mv=%04u p=%u fuse=0x%04x kill=%u trap=%u cnt=%u wal=0x%08x\n",

@@ -184,7 +184,9 @@ static inline irei_step_out_t irei_sluice_step(
                          ((in->g_barrier >= 0) || (in->latency_ticks > IREI_LAT_LOCKED_MAX))) ? 1u : 0u;
 
     uint8_t non_tick_kill = (uint8_t)(bad_rc102 | bad_raw | bad_ros | bad_ifm | bad_p1_k);
-    uint8_t l01_reepoch   = (l01_ok != 0u) && (non_tick_kill == 0u) && (in->tick_in > 0u) &&
+    uint8_t l01_tick_ok   = (in->tick_in > st->last_tick) ||
+                            ((st->last_tick == 0xFFFFu) && (in->tick_in == 1u));
+    uint8_t l01_reepoch   = (l01_ok != 0u) && (non_tick_kill == 0u) && (l01_tick_ok != 0u) &&
                             ((st->kill_latched != 0u) || (st->trap_latched != 0u) || (st->last_tick == 0xFFFFu));
 
     uint8_t bad_tick  = ((!l01_reepoch) && (in->tick_in <= st->last_tick)) ? 1u : 0u;

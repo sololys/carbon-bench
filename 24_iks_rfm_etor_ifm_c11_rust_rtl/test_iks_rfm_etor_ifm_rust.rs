@@ -43,7 +43,7 @@ fn main() {
     assert_eq!(landauer_krj(23), 65_642);
     assert_eq!(landauer_krj(65_535), 187_036_890);
 
-    let mut vecs = [make_nominal(1); 25];
+    let mut vecs = [make_nominal(1); 27];
     for (i, item) in vecs.iter_mut().enumerate() {
         *item = make_nominal((i + 1) as u16);
     }
@@ -85,6 +85,11 @@ fn main() {
     vecs[24].tick_in = 1;
     vecs[24].l01_reset_stb = 1;
     vecs[24].l01_token = IREI_L01_TOKEN_MAGIC;
+    vecs[25].tick_in = 50;
+    vecs[25].req_raw_export = 1;
+    vecs[26].tick_in = 12;
+    vecs[26].l01_reset_stb = 1;
+    vecs[26].l01_token = IREI_L01_TOKEN_MAGIC;
 
     let mut st = IreiSluiceState::new();
     for (i, v) in vecs.iter().enumerate() {

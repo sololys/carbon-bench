@@ -240,6 +240,23 @@ module tb_upduino_dw3000_l3_top;
         end
         $display("[PASS] SPI_T09: 8 ns sub-cycle copper E-stop cut 5.00 V in <1 ns & latched KILL+TRAP");
 
+        // T10: rst_n_pin pulse & stale-epoch (ep=6 <= 6) L01 replay MUST NOT clear E-stop!
+        rst_n_pin = 1'b0; repeat (4) @(posedge sim_clk_24mhz); rst_n_pin = 1'b1; repeat (4) @(posedge sim_clk_24mhz);
+        l01_key_clear_n_pin = 1'b0; repeat (4) @(posedge sim_clk_24mhz);
+        spi_xfer176(build_frame(8'h07, 40'd9000, 40'd9000 + TURN + 40'd426, 48'd6, 8'hA5), miso_buf);
+        if (kill_crowbar_pin !== 1'b1 || trap_latched_pin !== 1'b1 || optocoupler_open_pin !== 1'b0) begin
+            $display("FAIL T10a: rst_n_pin or stale-epoch L01 replay cleared E-stop!");
+            $fatal(1);
+        end
+        // Fresh epoch (ep=7 > 6) with physical L01 key disarms cleanly to HOLD (0.00 V)
+        spi_xfer176(build_frame(8'h07, 40'd9000, 40'd9000 + TURN + 40'd426, 48'd7, 8'hA5), miso_buf);
+        l01_key_clear_n_pin = 1'b1;
+        if (kill_crowbar_pin !== 1'b0 || trap_latched_pin !== 1'b0 || optocoupler_open_pin !== 1'b0) begin
+            $display("FAIL T10b: fresh-epoch L01 clear failed!");
+            $fatal(1);
+        end
+        $display("[PASS] SPI_T10: rst_n_pin & stale-epoch L01 replay blocked; fresh ep=7 restored HOLD");
+
         $display("[ALL_9_DW3000_SPI_TOP_TESTS_PASS]");
         $finish;
     end

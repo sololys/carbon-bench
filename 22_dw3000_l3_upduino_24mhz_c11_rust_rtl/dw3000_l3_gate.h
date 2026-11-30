@@ -121,7 +121,7 @@ static inline void dw3000_l3_step(
 
     bool hard_kill_cond = underflow_fault || zero_tof_fault ||
                           (!range_ok) || (!in->sts_auth_ok) || (!in->phase_b_sig_ok);
-    bool dual_clear_cmd = in->l01_hw_key_clear && in->key_clear_req;
+    bool dual_clear_cmd = in->measurement_valid && in->l01_hw_key_clear && in->key_clear_req && epoch_ok && w_ext_ok;
 
     /* Priority 1: Hardware copper E-stop (async_kill_n == false) */
     if (!in->async_kill_n) {

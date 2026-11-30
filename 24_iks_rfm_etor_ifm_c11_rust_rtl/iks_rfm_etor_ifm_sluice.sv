@@ -25,6 +25,7 @@ module iks_rfm_etor_ifm_sluice (
     input  logic        [15:0] w_ext_id,
     input  logic               claim_d2_reversible,
     input  logic               req_raw_export,
+    input  logic               ext_hazard_in,
     input  logic               l01_reset_stb,
     input  logic        [31:0] l01_token,
 
@@ -35,6 +36,7 @@ module iks_rfm_etor_ifm_sluice (
     output logic               kill_latched_out,
     output logic               trap_latched_out,
     output logic        [15:0] commit_count_out,
+    output logic        [15:0] last_tick_out,
     output logic        [31:0] wal_tag_out
 );
     localparam logic [7:0]  IREI_GATE_KILL      = 8'h00;
@@ -103,8 +105,9 @@ module iks_rfm_etor_ifm_sluice (
     wire bad_ros       = (tag_sym != tag_ctl) || (tag_ctl != tag_hw) || (rfm_p && (tag_sym != rosetta_tag_q));
     wire bad_ifm       = ((ifm_clear_mask & ifm_fuse_q) != 16'd0);
     wire bad_p1_k      = rfm_p && ((g_barrier >= 16'sd0) || (latency_ticks > IREI_LAT_LOCKED_MAX));
-    wire non_tick_kill = claim_d2_reversible || req_raw_export || bad_ros || bad_ifm || bad_p1_k;
-    wire l01_reepoch   = l01_ok && (!non_tick_kill) && (tick_in > 16'd0) &&
+    wire non_tick_kill = ext_hazard_in || claim_d2_reversible || req_raw_export || bad_ros || bad_ifm || bad_p1_k;
+    wire l01_tick_ok   = (tick_in > last_tick) || ((last_tick == 16'hFFFF) && (tick_in == 16'd1));
+    wire l01_reepoch   = l01_ok && (!non_tick_kill) && l01_tick_ok &&
                          (kill_latched || trap_latched || (last_tick == 16'hFFFF));
     wire bad_tick      = (!l01_reepoch) && (tick_in <= last_tick);
     wire hard_kill     = non_tick_kill || bad_tick;
@@ -147,7 +150,7 @@ module iks_rfm_etor_ifm_sluice (
                 gate_state_out <= IREI_GATE_HOLD;
                 actuate_5v_out <= 1'b0;
             end else begin
-                if (!bad_tick) begin
+                if ((!bad_tick) && (!ext_hazard_in)) begin
                     last_tick <= tick_in;
                 end
 
@@ -202,5 +205,6 @@ module iks_rfm_etor_ifm_sluice (
     assign kill_latched_out = kill_latched;
     assign trap_latched_out = trap_latched;
     assign commit_count_out = commit_count;
+    assign last_tick_out    = last_tick;
     assign wal_tag_out      = wal_tag;
 endmodule

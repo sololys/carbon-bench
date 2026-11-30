@@ -73,9 +73,9 @@ class TestIksRfmEtorIfmSluice(unittest.TestCase):
                 ln for ln in subprocess.check_output([str(ub_bin)], cwd=t, text=True).splitlines()
                 if pat.search(ln)
             ]
-            self.assertEqual(len(c_lines), 25)
+            self.assertEqual(len(c_lines), 27)
             self.assertEqual(c_lines, ub_lines)
-            self.assertEqual((t / "irei_wal_25x16.bin").stat().st_size, 400)
+            self.assertEqual((t / "irei_wal_27x16.bin").stat().st_size, 432)
 
             if shutil.which("rustc"):
                 rlib = t / "libiks_rfm_etor_ifm_sluice.rlib"

@@ -122,7 +122,7 @@ impl Dw3000L3State {
             || (!range_ok)
             || (!inp.sts_auth_ok)
             || (!inp.phase_b_sig_ok);
-        let dual_clear_cmd = inp.l01_hw_key_clear && inp.key_clear_req;
+        let dual_clear_cmd = inp.measurement_valid && inp.l01_hw_key_clear && inp.key_clear_req && epoch_ok && w_ext_ok;
 
         if !inp.async_kill_n {
             self.open_out = false;

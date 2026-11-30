@@ -73,11 +73,10 @@ module dw3000_l3_gate #(
     wire [39:0] csa_carry = (t_rx_ticks & inv_tx) | (t_rx_ticks & K_CSA) | (inv_tx & K_CSA);
     wire [39:0] d_ring    = csa_sum + {csa_carry[38:0], 1'b0};
 
-    // Dedicated telemetry subtractor so d_ring stays pure fanout-1 on critical path!
-    wire [39:0] raw_rtt_ticks    = t_rx_ticks - t_tx_ticks;
-    wire [40:0] turn_sub         = {1'b0, raw_rtt_ticks} - {1'b0, T_TURNAROUND_TICKS};
-    wire        underflow_fault  = turn_sub[40];
-    wire [39:0] net_flight_ticks = underflow_fault ? 40'd0 : turn_sub[39:0];
+    // Single 40-bit 3:2 CSA serves both d_in_band and exact underflow-clamped telemetry (0 stacked subtractors!)
+    localparam logic [39:0] UNDERFLOW_LIM = 40'd0 - T_TURNAROUND_TICKS;
+    wire        underflow_fault  = (d_ring >= UNDERFLOW_LIM);
+    wire [39:0] net_flight_ticks = underflow_fault ? 40'd0 : d_ring;
 
     wire d_upper_zero = (d_ring[39:14] == 26'd0);
     wire d_in_band    = d_upper_zero &&
@@ -91,7 +90,7 @@ module dw3000_l3_gate #(
     wire pre_ep_w = (ep_hi_gt || (ep_hi_eq && ep_lo_gt)) && (w_ext_tag != 8'h00);
 
     wire hard_kill_cond = !(sts_auth_ok && phase_b_sig_ok && d_in_band);
-    wire dual_clear_cmd = l01_hw_key_clear && key_clear_req;
+    wire dual_clear_cmd = measurement_valid && l01_hw_key_clear && key_clear_req && pre_ep_w;
 
     always_ff @(posedge clk_24mhz or negedge rst_n) begin
         if (!rst_n) begin

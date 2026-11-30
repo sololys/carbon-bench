@@ -104,12 +104,20 @@ module tb_upduino_rawpacket_top;
             $finish(1);
         end
 
-        /* Release async_kill_n: estop_latched must hold Pin 27 at 0.00 V! */
+        /* Release async_kill_n: estop_latched must hold Pin 27 at 0.00 V AND inner MISO verdict must be 0x00 (KILL)! */
         repeat (6) @(posedge clk_24m_in);
         async_kill_n = 1'b1;
+        l01_key_switch_in = 1'b1; /* Pin alone WITHOUT fresh monotonic 512B packet must NOT clear estop_latched! */
         repeat (6) @(posedge clk_24m_in);
-        if (gate_actuate_pin !== 1'b0) begin
-            $display("FAIL: estop_latched allowed re-actuation without L01 reset!");
+        l01_key_switch_in = 1'b0;
+        spi_cs_n = 1'b0; #200;
+        for (b = 3; b >= 0; b = b - 1) begin
+            spi_send_byte(8'h00, dummy_rx);
+            miso_rx[8*b +: 8] = dummy_rx;
+        end
+        #200; spi_cs_n = 1'b1;
+        if (gate_actuate_pin !== 1'b0 || miso_rx[23:16] !== 8'h00) begin
+            $display("FAIL: split-brain or unverified L01 clear! pin=%b miso=0x%08x", gate_actuate_pin, miso_rx);
             $finish(1);
         end
 

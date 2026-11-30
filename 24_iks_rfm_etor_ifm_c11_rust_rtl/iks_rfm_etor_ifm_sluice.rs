@@ -189,9 +189,11 @@ impl IreiSluiceState {
             && ((inp.g_barrier >= 0) || (inp.latency_ticks > IREI_LAT_LOCKED_MAX));
 
         let non_tick_kill = bad_rc102 || bad_raw || bad_ros || bad_ifm || bad_p1_k;
+        let l01_tick_ok = (inp.tick_in > self.last_tick)
+            || ((self.last_tick == 0xFFFF) && (inp.tick_in == 1));
         let l01_reepoch = l01_ok
             && (!non_tick_kill)
-            && (inp.tick_in > 0)
+            && l01_tick_ok
             && ((self.kill_latched != 0) || (self.trap_latched != 0) || (self.last_tick == 0xFFFF));
 
         let bad_tick = (!l01_reepoch) && (inp.tick_in <= self.last_tick);

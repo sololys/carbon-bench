@@ -60,29 +60,9 @@ module upduino_rawpacket_top (
     reg [2:0] sck_sync, cs_sync;
     reg [1:0] mosi_sync, l01_sync, kill_sync;
     reg       estop_latched;
-
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            sck_sync      <= 3'b000;
-            cs_sync       <= 3'b111;
-            mosi_sync     <= 2'b00;
-            l01_sync      <= 2'b00;
-            kill_sync     <= 2'b11;
-            estop_latched <= 1'b0;
-        end else begin
-            sck_sync  <= {sck_sync[1:0],  spi_sck};
-            cs_sync   <= {cs_sync[1:0],   spi_cs_n};
-            mosi_sync <= {mosi_sync[0],   spi_mosi};
-            l01_sync  <= {l01_sync[0],    l01_key_switch_in};
-            kill_sync <= {kill_sync[0],   async_kill_n};
-
-            if (!async_kill_n || !kill_sync[1]) begin
-                estop_latched <= 1'b1;
-            end else if (l01_sync[1] && async_kill_n && kill_sync[1]) begin
-                estop_latched <= 1'b0;
-            end
-        end
-    end
+    reg       frame_err;
+    reg [15:0] lease_cnt;
+    reg       lease_alive_q;
 
     wire sck_rise = (sck_sync[2:1] == 2'b01);
     wire sck_fall = (sck_sync[2:1] == 2'b10);
@@ -109,26 +89,54 @@ module upduino_rawpacket_top (
 
     wire [7:0] next_byte = {byte_sr[6:0], mosi_sync[1]};
 
+    wire live_copper_kill = (!async_kill_n) || (!kill_sync[1]);
+    wire l01_recovery_en  = l01_sync[1] && (!live_copper_kill);
+    wire ext_kill_active  = live_copper_kill || estop_latched || frame_err;
+    wire [7:0] eff_verdict = ext_kill_active ? 8'h00 : core_verdict;
+
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            bit_cnt     <= 13'd0;
-            byte_sr     <= 8'd0;
-            even_byte   <= 8'd0;
-            pkt_wr_en   <= 1'b0;
-            pkt_wr_addr <= 8'd0;
-            pkt_wr_data <= 16'd0;
-            audit_start <= 1'b0;
-            miso_sr     <= 32'hA53C_0000;
+            sck_sync      <= 3'b000;
+            cs_sync       <= 3'b111;
+            mosi_sync     <= 2'b00;
+            l01_sync      <= 2'b00;
+            kill_sync     <= 2'b11;
+            estop_latched <= 1'b0;
+            frame_err     <= 1'b0;
+            lease_cnt     <= 16'd0;
+            lease_alive_q <= 1'b0;
+            bit_cnt       <= 13'd0;
+            byte_sr       <= 8'd0;
+            even_byte     <= 8'd0;
+            pkt_wr_en     <= 1'b0;
+            pkt_wr_addr   <= 8'd0;
+            pkt_wr_data   <= 16'd0;
+            audit_start   <= 1'b0;
+            miso_sr       <= 32'hA53C_0000;
         end else begin
+            sck_sync    <= {sck_sync[1:0],  spi_sck};
+            cs_sync     <= {cs_sync[1:0],   spi_cs_n};
+            mosi_sync   <= {mosi_sync[0],   spi_mosi};
+            l01_sync    <= {l01_sync[0],    l01_key_switch_in};
+            kill_sync   <= {kill_sync[0],   async_kill_n};
             pkt_wr_en   <= 1'b0;
             audit_start <= 1'b0;
 
+            if (live_copper_kill) begin
+                estop_latched <= 1'b1;
+            end else if (core_done && (core_verdict == 8'h3C) && l01_recovery_en) begin
+                /* Clears ONLY after verified monotonic 512B SHA-256 packet under physical L01 key! */
+                estop_latched <= 1'b0;
+            end
+
             if (cs_fall) begin
                 bit_cnt <= 13'd0;
-                miso_sr <= {8'hA5, core_verdict, core_faults};
+                miso_sr <= {8'hA5, eff_verdict, core_faults};
             end else if (cs_active && sck_rise) begin
                 byte_sr <= next_byte;
-                bit_cnt <= bit_cnt + 13'd1;
+                if (bit_cnt < 13'd4097) begin
+                    bit_cnt <= bit_cnt + 13'd1;
+                end
                 if (bit_cnt[2:0] == 3'd7 && bit_cnt < 13'd4096) begin
                     if (bit_cnt[3] == 1'b0) begin
                         even_byte <= next_byte;
@@ -141,9 +149,23 @@ module upduino_rawpacket_top (
             end else if (cs_active && sck_fall) begin
                 miso_sr <= {miso_sr[30:0], 1'b0};
             end else if (cs_rise) begin
-                if (bit_cnt == 13'd4096 && !core_busy) begin
+                if (bit_cnt == 13'd4096 && !core_busy && (!ext_kill_active || l01_recovery_en)) begin
                     audit_start <= 1'b1;
+                    frame_err   <= 1'b0;
+                end else if (bit_cnt != 13'd0 && bit_cnt != 13'd32) begin
+                    frame_err   <= 1'b1;
                 end
+            end
+
+            if (ext_kill_active || core_kill_latched || core_trap_latched) begin
+                lease_cnt     <= 16'd0;
+                lease_alive_q <= 1'b0;
+            end else if (core_done && (core_verdict == 8'hA5)) begin
+                lease_cnt     <= 16'hFFFF;
+                lease_alive_q <= 1'b1;
+            end else if (lease_cnt != 16'd0) begin
+                lease_cnt     <= lease_cnt - 16'd1;
+                lease_alive_q <= (lease_cnt != 16'd1);
             end
         end
     end
@@ -167,8 +189,8 @@ module upduino_rawpacket_top (
     );
 
     /* Sub-cycle combinational async_kill_n cut (~8 ns copper path to Pin 27) */
-    wire open_authorized = (core_verdict == 8'hA5) && !core_kill_latched &&
-                           !core_trap_latched && !estop_latched;
+    wire open_authorized = (core_verdict == 8'hA5) && lease_alive_q &&
+                           !core_kill_latched && !core_trap_latched && !ext_kill_active;
     assign gate_actuate_pin = open_authorized & async_kill_n;
 
     wire st_kill = (core_verdict == 8'h00) || core_kill_latched || estop_latched || !async_kill_n;
