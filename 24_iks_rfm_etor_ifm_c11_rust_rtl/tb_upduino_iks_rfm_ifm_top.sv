@@ -14,7 +14,10 @@ module tb_upduino_iks_rfm_ifm_top;
     wire  spi_err_pin;
     wire  led_rgb0_g, led_rgb1_b, led_rgb2_r;
 
-    upduino_iks_rfm_ifm_top dut (
+    /* Short 64-cycle lease in TB to prove automatic 0.00 V drop on SPI freeze */
+    upduino_iks_rfm_ifm_top #(
+        .LEASE_CYCLES(18'd64)
+    ) dut (
         .rst_n_pin(rst_n_pin),
         .l01_key_clear_n_pin(l01_key_clear_n_pin),
         .async_kill_n_pin(async_kill_n_pin),
@@ -62,7 +65,7 @@ module tb_upduino_iks_rfm_ifm_top;
             end
             #200;
             spi_cs_n = 1'b1;
-            #400;
+            #250;
         end
     endtask
 
@@ -70,21 +73,25 @@ module tb_upduino_iks_rfm_ifm_top;
     reg [47:0] p;
 
     initial begin
-        #200;
+        #500;
         rst_n_pin = 1'b1;
-        #300;
+        #400;
 
         /* T1: P=0 load -> HOLD (optocoupler == 0) */
         p = {16'd1, 16'hCAFE, 8'h01, 8'b1000_0010};
         send_spi64(p, crc16_ccitt48(p), rx);
         if (optocoupler_open_pin !== 1'b0 || spi_err_pin !== 1'b0) $fatal(1, "SPI T1 fail");
 
-        /* T2: P=1 verify & commit -> OPEN (optocoupler == 1) */
+        /* T2: P=1 verify & commit -> OPEN within lease window (optocoupler == 1) */
         p = {16'd2, 16'hCAFE, 8'h01, 8'b1000_0010};
         send_spi64(p, crc16_ccitt48(p), rx);
         if (optocoupler_open_pin !== 1'b1 || spi_err_pin !== 1'b0) $fatal(1, "SPI T2 fail");
 
-        /* T3: Bad CRC16 -> spi_err_pin == 1, optocoupler drops to 0 */
+        /* T2b: SPI host freezes -> lease expires after 64 cycles -> optocoupler drops to 0.00 V! */
+        #4000;
+        if (optocoupler_open_pin !== 1'b0) $fatal(1, "SPI T2b lease timeout fail");
+
+        /* T3: Bad CRC16 -> spi_err_pin == 1, optocoupler stays 0 */
         p = {16'd3, 16'hCAFE, 8'h01, 8'b1000_0010};
         send_spi64(p, crc16_ccitt48(p) ^ 16'h0003, rx);
         if (spi_err_pin !== 1'b1 || optocoupler_open_pin !== 1'b0) $fatal(1, "SPI T3 CRC fail");
@@ -99,11 +106,31 @@ module tb_upduino_iks_rfm_ifm_top;
         #5;
         async_kill_n_pin = 1'b0;
         #2;
-        if (optocoupler_open_pin !== 1'b0 || kill_crowbar_pin !== 1'b1) $fatal(1, "SPI T4 sub-cycle cut fail");
+        if (optocoupler_open_pin !== 1'b0 || kill_crowbar_pin !== 1'b1 || led_rgb2_r !== 1'b0)
+            $fatal(1, "SPI T4 sub-cycle cut fail");
         #100;
         async_kill_n_pin = 1'b1;
         #100;
-        if (optocoupler_open_pin !== 1'b0 || kill_crowbar_pin !== 1'b1) $fatal(1, "SPI T4 estop latch fail");
+
+        /* T5: General rst_n_pin pulse CANNOT clear estop_latched or burned IFM scars 0x0003! */
+        rst_n_pin = 1'b0;
+        #200;
+        rst_n_pin = 1'b1;
+        #400;
+        if (kill_crowbar_pin !== 1'b1 || optocoupler_open_pin !== 1'b0)
+            $fatal(1, "SPI T5 rst_n_pin bypassed estop_latched!");
+
+        /* T6: Authenticated physical L01 key switch + verified frame clears estop_latched, IFM 0x0003 intact */
+        l01_key_clear_n_pin = 1'b0;
+        p = {16'd6, 16'hCAFE, 8'h00, 8'b0001_0000};
+        send_spi64(p, crc16_ccitt48(p), rx);
+        l01_key_clear_n_pin = 1'b1;
+        if (kill_crowbar_pin !== 1'b0) $fatal(1, "SPI T6 L01 key clear fail");
+
+        /* Read back MISO telemetry on next CS fall to verify IFM scar 0x0003 survived rst_n_pin! */
+        p = {16'd7, 16'hCAFE, 8'h00, 8'b0000_0000};
+        send_spi64(p, crc16_ccitt48(p), rx);
+        if (rx[47:32] !== 16'h0003) $fatal(1, "SPI T6 IFM scar erased by rst_n_pin!");
 
         $display("[ALL_UPDUINO_IKS_RFM_IFM_TOP_TESTS_PASS]");
         $finish(0);

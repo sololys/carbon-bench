@@ -1,6 +1,6 @@
 # Cell 24 — Elementary Sluice Chain (`IKS -> RFM -> Rosetta -> E-TOR -> IFM`)
 
-Cycle-accurate, zero-float, zero-DSP consequence sluice across **ISO C11**, **`#![no_std]` Rust**, **SystemVerilog RTL**, and **Lattice `iCE40UP5K-SG48 @ 24.00 MHz`** (`541 / 5,280 LC = 10%`, `0 EBR`, `0 DSP`, `28.72 MHz` `nextpnr-ice40` / `27.77 MHz` `icetime` STA).
+Cycle-accurate, zero-float, zero-DSP consequence sluice across **ISO C11**, **`#![no_std]` Rust**, **SystemVerilog RTL**, and **Lattice `iCE40UP5K-SG48 @ 24.00 MHz`** (`717 / 5,280 LC = 13%`, `0 EBR`, `0 DSP`, `25.22 MHz` `nextpnr-ice40` / `24.38 MHz` `icetime` STA).
 
 - **Evidence Boundary (`INSPIRED_BY != IMPLEMENTS != PROVES`):** Bounded `L1` / `L1.5` deterministic software and FPGA synthesis/STA witness (`0 mV` / `5000 mV` integer states; POSIX `fsync()` software log, not physical WORM media).
 

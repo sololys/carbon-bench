@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Cell 24: Elementary Sluice Chain — IKS (2-Step Feistel + RC-102) -> RFM (A, B, P) -> Rosetta -> E-TOR/DST -> IFM (Monotonic OR-Fuse) on UPduino v3.1 @ 24.00 MHz.
-Welds shut 5 fractures: simultaneous 2-core IKS non-involution, combinational 0-LUT XOR erasure, Rosetta tag/raw-export drift, missing W_ext / Landauer 2854 krJ/bit bypass, and 1->0 IFM fuse-erase attempts (20/20 XOR == 0 across C11 + POSIX fsync, #![no_std] Rust, RTL, Yosys gate-level, and 24 MHz STA).
+Welds shut 5 fractures: simultaneous 2-core IKS non-involution, combinational 0-LUT XOR erasure, Rosetta tag/raw-export drift, missing W_ext / Landauer 2854 krJ/bit bypass, and 1->0 IFM fuse-erase attempts (25/25 XOR == 0 across C11 + POSIX fsync, #![no_std] Rust, RTL, Yosys gate-level, and 24 MHz STA).
 Authority: NONE (0.00 V DC L1/L1.5 deterministic software & FPGA synthesis/STA witness).
 """
 
@@ -73,9 +73,9 @@ class TestIksRfmEtorIfmSluice(unittest.TestCase):
                 ln for ln in subprocess.check_output([str(ub_bin)], cwd=t, text=True).splitlines()
                 if pat.search(ln)
             ]
-            self.assertEqual(len(c_lines), 20)
+            self.assertEqual(len(c_lines), 25)
             self.assertEqual(c_lines, ub_lines)
-            self.assertEqual((t / "irei_wal_20x16.bin").stat().st_size, 320)
+            self.assertEqual((t / "irei_wal_25x16.bin").stat().st_size, 400)
 
             if shutil.which("rustc"):
                 rlib = t / "libiks_rfm_etor_ifm_sluice.rlib"

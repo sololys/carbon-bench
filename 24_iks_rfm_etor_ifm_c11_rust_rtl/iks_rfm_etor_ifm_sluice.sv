@@ -2,7 +2,8 @@
 
 module iks_rfm_etor_ifm_sluice (
     input  logic               clk,
-    input  logic               rst_n,
+    input  logic               rst_n,       /* Power-on cold reset (POR) */
+    input  logic               logic_rst_n, /* General logic reset (RESET_logic != RESET_safety) */
     input  logic               step_en,
 
     input  logic        [15:0] tick_in,
@@ -47,6 +48,8 @@ module iks_rfm_etor_ifm_sluice (
 
     (* keep = "true" *) logic [31:0] rfm_a;
     (* keep = "true" *) logic [31:0] rfm_b;
+    (* keep = "true" *) logic [15:0] m_ab_q;
+    (* keep = "true" *) logic [15:0] m_ba_q;
     (* keep = "true" *) logic        rfm_p;
     (* keep = "true" *) logic [15:0] ifm_fuse_q;
 
@@ -67,17 +70,18 @@ module iks_rfm_etor_ifm_sluice (
     wire [15:0] t_b       = s_b ^ rot_ta;
     wire [31:0] fwd_word  = {t_a, t_b};
 
-    /* Inverse Feistel (Beat P=1) */
+    /* Inverse Feistel (Beat P=1) using latched (m_ab_q, m_ba_q) */
     wire [31:0] rx_b      = rfm_b ^ rfm_fault_xor;
     wire [15:0] r_a       = rx_b[31:16];
     wire [15:0] r_b       = rx_b[15:0];
-    wire [15:0] ra_masked = r_a & m_ab;
+    wire [15:0] ra_masked = r_a & m_ab_q;
     wire [15:0] rot_ra    = {ra_masked[4:0], ra_masked[15:5]};
     wire [15:0] u_b       = r_b ^ rot_ra;
-    wire [15:0] ub_masked = u_b & m_ba;
+    wire [15:0] ub_masked = u_b & m_ba_q;
     wire [15:0] rot_ub    = {ub_masked[10:0], ub_masked[15:11]};
     wire [15:0] u_a       = r_a ^ rot_ub;
     wire [31:0] rec_word  = {u_a, u_b};
+    wire        mask_tamper = (m_ab != m_ab_q) || (m_ba != m_ba_q);
 
     /* Monotonic IFM OR-fuse delta & balanced popcount tree */
     wire [15:0] delta_ifm = cand_ifm_q & (~ifm_fuse_q);
@@ -86,27 +90,32 @@ module iks_rfm_etor_ifm_sluice (
     wire [2:0]  p2 = {2'd0, delta_ifm[8]}  + {2'd0, delta_ifm[9]}  + {2'd0, delta_ifm[10]} + {2'd0, delta_ifm[11]};
     wire [2:0]  p3 = {2'd0, delta_ifm[12]} + {2'd0, delta_ifm[13]} + {2'd0, delta_ifm[14]} + {2'd0, delta_ifm[15]};
     wire [4:0]  delta_pop = ({2'd0, p0} + {2'd0, p1}) + ({2'd0, p2} + {2'd0, p3});
-    wire [15:0] pop16     = {11'd0, delta_pop};
-    wire [15:0] req_heat  = (pop16 << 11) + (pop16 << 9) + (pop16 << 8) +
-                            (pop16 << 5)  + (pop16 << 2) + (pop16 << 1);
+    wire [19:0] pop20     = {15'd0, delta_pop};
+    wire [19:0] req_heat  = (pop20 << 11) + (pop20 << 9) + (pop20 << 8) +
+                            (pop20 << 5)  + (pop20 << 2) + (pop20 << 1);
 
     wire [15:0] fuse_next = ifm_fuse_q | delta_ifm;
     wire [31:0] mix_in    = wal_tag ^ rfm_a ^ {rosetta_tag_q, fuse_next};
     wire [31:0] wal_next  = {mix_in[24:0], mix_in[31:25]} + {16'd0, w_ext_id};
 
-    /* Hard-kill guards */
-    wire bad_tick  = (tick_in <= last_tick);
-    wire bad_ros   = (tag_sym != tag_ctl) || (tag_ctl != tag_hw) || (rfm_p && (tag_sym != rosetta_tag_q));
-    wire bad_ifm   = ((ifm_clear_mask & ifm_fuse_q) != 16'd0);
-    wire bad_p1_k  = rfm_p && ((g_barrier >= 16'sd0) || (latency_ticks > IREI_LAT_LOCKED_MAX));
-    wire hard_kill = bad_tick || claim_d2_reversible || req_raw_export || bad_ros || bad_ifm || bad_p1_k;
-    wire l01_ok    = l01_reset_stb && (l01_token == IREI_L01_MAGIC);
+    /* Hard-kill & L01 re-epoch guards */
+    wire l01_ok        = l01_reset_stb && (l01_token == IREI_L01_MAGIC);
+    wire bad_ros       = (tag_sym != tag_ctl) || (tag_ctl != tag_hw) || (rfm_p && (tag_sym != rosetta_tag_q));
+    wire bad_ifm       = ((ifm_clear_mask & ifm_fuse_q) != 16'd0);
+    wire bad_p1_k      = rfm_p && ((g_barrier >= 16'sd0) || (latency_ticks > IREI_LAT_LOCKED_MAX));
+    wire non_tick_kill = claim_d2_reversible || req_raw_export || bad_ros || bad_ifm || bad_p1_k;
+    wire l01_reepoch   = l01_ok && (!non_tick_kill) && (tick_in > 16'd0) &&
+                         (kill_latched || trap_latched || (last_tick == 16'hFFFF));
+    wire bad_tick      = (!l01_reepoch) && (tick_in <= last_tick);
+    wire hard_kill     = non_tick_kill || bad_tick;
 
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             last_tick        <= 16'd0;
             rfm_a            <= 32'd0;
             rfm_b            <= 32'd0;
+            m_ab_q           <= 16'd0;
+            m_ba_q           <= 16'd0;
             rfm_p            <= 1'b0;
             rosetta_tag_q    <= 16'd0;
             cand_ifm_q       <= 16'd0;
@@ -117,62 +126,72 @@ module iks_rfm_etor_ifm_sluice (
             wal_tag          <= IREI_WAL_GENESIS;
             gate_state_out   <= IREI_GATE_HOLD;
             actuate_5v_out   <= 1'b0;
+        end else if (!logic_rst_n) begin
+            /* RESET_logic != RESET_safety: clear D1 phase & 5.00 V actuation; preserve D2 scars & latches */
+            rfm_a            <= 32'd0;
+            rfm_b            <= 32'd0;
+            m_ab_q           <= 16'd0;
+            m_ba_q           <= 16'd0;
+            rfm_p            <= 1'b0;
+            rosetta_tag_q    <= 16'd0;
+            cand_ifm_q       <= 16'd0;
+            actuate_5v_out   <= 1'b0;
+            gate_state_out   <= kill_latched ? IREI_GATE_KILL :
+                                (trap_latched ? IREI_GATE_TRAP : IREI_GATE_HOLD);
         end else if (step_en) begin
-            if (!bad_tick) begin
-                last_tick <= tick_in;
-            end
-
-            if (hard_kill) begin
-                kill_latched   <= 1'b1;
+            if (l01_reepoch) begin
+                last_tick      <= tick_in;
+                kill_latched   <= 1'b0;
+                trap_latched   <= 1'b0;
                 rfm_p          <= 1'b0;
-                gate_state_out <= IREI_GATE_KILL;
-                actuate_5v_out <= 1'b0;
-            end else if (kill_latched) begin
-                if (l01_ok) begin
-                    kill_latched   <= 1'b0;
-                    trap_latched   <= 1'b0;
-                    rfm_p          <= 1'b0;
-                    gate_state_out <= IREI_GATE_HOLD;
-                end else begin
-                    gate_state_out <= IREI_GATE_KILL;
-                end
-                actuate_5v_out <= 1'b0;
-            end else if (trap_latched) begin
-                if (l01_ok) begin
-                    trap_latched   <= 1'b0;
-                    rfm_p          <= 1'b0;
-                    gate_state_out <= IREI_GATE_HOLD;
-                end else begin
-                    gate_state_out <= IREI_GATE_TRAP;
-                end
-                actuate_5v_out <= 1'b0;
-            end else if (!rfm_p) begin
-                rfm_a          <= {s_a, s_b};
-                rfm_b          <= fwd_word;
-                rosetta_tag_q  <= tag_sym;
-                cand_ifm_q     <= cand_ifm_mask;
-                rfm_p          <= 1'b1;
                 gate_state_out <= IREI_GATE_HOLD;
                 actuate_5v_out <= 1'b0;
             end else begin
-                rfm_p <= 1'b0;
-                if (rec_word != rfm_a) begin
-                    trap_latched   <= 1'b1;
+                if (!bad_tick) begin
+                    last_tick <= tick_in;
+                end
+
+                if (hard_kill) begin
+                    kill_latched   <= 1'b1;
+                    rfm_p          <= 1'b0;
+                    gate_state_out <= IREI_GATE_KILL;
+                    actuate_5v_out <= 1'b0;
+                end else if (kill_latched) begin
+                    gate_state_out <= IREI_GATE_KILL;
+                    actuate_5v_out <= 1'b0;
+                end else if (trap_latched) begin
                     gate_state_out <= IREI_GATE_TRAP;
                     actuate_5v_out <= 1'b0;
-                end else if ((latency_ticks > IREI_LAT_ACTIVE_MAX) || (pi_risk >= tau_limit)) begin
-                    trap_latched   <= 1'b1;
-                    gate_state_out <= IREI_GATE_TRAP;
-                    actuate_5v_out <= 1'b0;
-                end else if ((w_ext_id == 16'd0) || (paid_heat_krj < req_heat)) begin
+                end else if (!rfm_p) begin
+                    rfm_a          <= {s_a, s_b};
+                    rfm_b          <= fwd_word;
+                    m_ab_q         <= m_ab;
+                    m_ba_q         <= m_ba;
+                    rosetta_tag_q  <= tag_sym;
+                    cand_ifm_q     <= cand_ifm_mask;
+                    rfm_p          <= 1'b1;
                     gate_state_out <= IREI_GATE_HOLD;
                     actuate_5v_out <= 1'b0;
                 end else begin
-                    ifm_fuse_q     <= fuse_next;
-                    commit_count   <= commit_count + 16'd1;
-                    wal_tag        <= wal_next;
-                    gate_state_out <= IREI_GATE_OPEN;
-                    actuate_5v_out <= 1'b1;
+                    rfm_p <= 1'b0;
+                    if (mask_tamper || (rec_word != rfm_a)) begin
+                        trap_latched   <= 1'b1;
+                        gate_state_out <= IREI_GATE_TRAP;
+                        actuate_5v_out <= 1'b0;
+                    end else if ((latency_ticks > IREI_LAT_ACTIVE_MAX) || (pi_risk >= tau_limit)) begin
+                        trap_latched   <= 1'b1;
+                        gate_state_out <= IREI_GATE_TRAP;
+                        actuate_5v_out <= 1'b0;
+                    end else if ((w_ext_id == 16'd0) || ({4'd0, paid_heat_krj} < req_heat) || (commit_count == 16'hFFFF)) begin
+                        gate_state_out <= IREI_GATE_HOLD;
+                        actuate_5v_out <= 1'b0;
+                    end else begin
+                        ifm_fuse_q     <= fuse_next;
+                        commit_count   <= commit_count + 16'd1;
+                        wal_tag        <= wal_next;
+                        gate_state_out <= IREI_GATE_OPEN;
+                        actuate_5v_out <= 1'b1;
+                    end
                 end
             end
         end

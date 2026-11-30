@@ -2,21 +2,22 @@
 #define IKS_RFM_ETOR_IFM_SLUICE_H
 
 /*
- * Elementary Consequence Sluice: IKS -> RFM (A, B, P) -> Rosetta -> E-TOR -> IFM
- * ==============================================================================
+ * Elementary Consequence Sluice v1.1: IKS -> RFM (A, B, P) -> Rosetta -> E-TOR -> IFM
+ * ===================================================================================
  * Zero floating-point, zero hardware multipliers (0 DSP), cycle-accurate twin of
  * iks_rfm_etor_ifm_sluice.sv and iks_rfm_etor_ifm_sluice.rs.
  *
- * Welds shut 5 hardware/algebraic fractures:
+ * Welds shut:
  *   1. Simultaneous 2-core IKS non-involution -> 2-step sequential Feistel ladder
  *      + RC-102 anti-revariance guard (claiming D2 is reversible -> KILL 0x00).
- *   2. Combinational ((x ^ M) ^ M == x) 0-LUT synthesis erasure -> 2-beat RFM
- *      registers (A, B, P) across real clock edges with return-bus fault trap.
+ *   2. Combinational ((x ^ M) ^ M == x) 0-LUT erasure & P=0/P=1 mask-tamper ->
+ *      clocked RFM (rfm_a, rfm_b, rfm_p, m_ab_q, m_ba_q) locking masks at P=0.
  *   3. Rosetta 3-plane tag drift & raw-telemetry export -> sticky KILL (0x00).
- *   4. Temporal DST window (ACTIVE <= 25000, R_MODE <= 30000 -> TRAP, > 30000 -> KILL)
- *      + one-way W_ext & shift-add 2854 k-rJ/bit Landauer receipt (0 -> HOLD 0x3C).
- *   5. Monotonic IFM bitwise OR-fuse P_{t+1} = P_t | (M_cand & ~P_t): 1 -> 0 clear
- *      attempt latches sticky KILL (0x00), and burned scars survive L01 recovery.
+ *   4. Temporal DST window (ACTIVE <= 25000, R_MODE <= 30000 -> TRAP, > 30000 -> KILL),
+ *      one-way W_ext, overflow-free uint32_t 2854 k-rJ/bit Landauer floor (0 DSP),
+ *      L01 epoch recovery at last_tick == 0xFFFF, and SAFE_STOP at commit_count == 0xFFFF.
+ *   5. Monotonic IFM bitwise OR-fuse + RESET_logic != RESET_safety: logic reset clears
+ *      transient RFM phase/actuation while preserving burned IFM scars and safety latches.
  */
 
 #include <stdint.h>
@@ -35,13 +36,15 @@ enum {
 #define IREI_LAT_ACTIVE_MAX   25000u
 #define IREI_LAT_LOCKED_MAX   30000u
 #define IREI_HEAT_KRJ_PER_BIT 2854u
-#define IREI_L01_TOKEN_MAGIC  0x5249534Fu /* "RISO" */
+#define IREI_L01_TOKEN_MAGIC  0x5249534Fu
 #define IREI_WAL_GENESIS_TAG  0x811C9DC5u
 
 typedef struct {
     uint16_t last_tick;
     uint32_t rfm_a;
     uint32_t rfm_b;
+    uint16_t m_ab_q;
+    uint16_t m_ba_q;
     uint8_t  rfm_p;
     uint16_t rosetta_tag_q;
     uint16_t cand_ifm_q;
@@ -99,16 +102,14 @@ static inline uint32_t irei_rotl32_7(uint32_t v) {
     return (v << 7) | (v >> 25);
 }
 
-/* Naive simultaneous 2-core coupling (demonstrating non-involution when M_AB & M_BA != 0) */
 static inline void irei_naive_simultaneous_step(
     uint16_t s_a, uint16_t s_b, uint16_t m_ab, uint16_t m_ba,
     uint16_t *out_a, uint16_t *out_b
 ) {
-    *out_a = (uint16_t)(s_a ^ (s_b & m_ba));
-    *out_b = (uint16_t)(s_b ^ (s_a & m_ab));
+    *out_a = (uint16_t)(s_a ^ (uint16_t)(s_b & m_ba));
+    *out_b = (uint16_t)(s_b ^ (uint16_t)(s_a & m_ab));
 }
 
-/* Exact 2-step Feistel forward ladder */
 static inline uint32_t irei_iks_feistel_fwd(
     uint16_t s_a, uint16_t s_b, uint16_t m_ab, uint16_t m_ba
 ) {
@@ -117,7 +118,6 @@ static inline uint32_t irei_iks_feistel_fwd(
     return ((uint32_t)t_a << 16) | (uint32_t)t_b;
 }
 
-/* Exact 2-step Feistel inverse ladder */
 static inline uint32_t irei_iks_feistel_inv(
     uint32_t packed_t, uint16_t m_ab, uint16_t m_ba
 ) {
@@ -130,28 +130,24 @@ static inline uint32_t irei_iks_feistel_inv(
 
 static inline uint16_t irei_popcount16(uint16_t x) {
     uint16_t c = 0u;
-    for (int i = 0; i < 16; ++i) {
-        c = (uint16_t)(c + ((x >> i) & 1u));
+    for (unsigned i = 0u; i < 16u; ++i) {
+        c = (uint16_t)(c + (uint16_t)((x >> i) & 1u));
     }
     return c;
 }
 
-/* Shift-add exact Landauer floor: n * 2854 = n*(2048+512+256+32+4+2) (0 DSP) */
-static inline uint16_t irei_landauer_krj(uint16_t n_bits) {
-    return (uint16_t)(
-        (uint16_t)(n_bits << 11) +
-        (uint16_t)(n_bits << 9)  +
-        (uint16_t)(n_bits << 8)  +
-        (uint16_t)(n_bits << 5)  +
-        (uint16_t)(n_bits << 2)  +
-        (uint16_t)(n_bits << 1)
-    );
+/* Overflow-free 32-bit shift-add Landauer floor: n * 2854 (safe for all u16 n_bits, 0 DSP) */
+static inline uint32_t irei_landauer_krj(uint16_t n_bits) {
+    uint32_t b = (uint32_t)n_bits;
+    return (b << 11) + (b << 9) + (b << 8) + (b << 5) + (b << 2) + (b << 1);
 }
 
 static inline void irei_sluice_init(irei_sluice_state_t *st) {
     st->last_tick     = 0u;
     st->rfm_a         = 0u;
     st->rfm_b         = 0u;
+    st->m_ab_q        = 0u;
+    st->m_ba_q        = 0u;
     st->rfm_p         = 0u;
     st->rosetta_tag_q = 0u;
     st->cand_ifm_q    = 0u;
@@ -162,13 +158,22 @@ static inline void irei_sluice_init(irei_sluice_state_t *st) {
     st->wal_tag       = IREI_WAL_GENESIS_TAG;
 }
 
+/* RESET_logic != RESET_safety: clears transient D1 phase, preserves D2 scars & latches */
+static inline void irei_sluice_logic_reset(irei_sluice_state_t *st) {
+    st->rfm_a         = 0u;
+    st->rfm_b         = 0u;
+    st->m_ab_q        = 0u;
+    st->m_ba_q        = 0u;
+    st->rfm_p         = 0u;
+    st->rosetta_tag_q = 0u;
+    st->cand_ifm_q    = 0u;
+}
+
 static inline irei_step_out_t irei_sluice_step(
     irei_sluice_state_t *st,
     const irei_step_in_t *in
 ) {
-    uint8_t bad_tick = (in->tick_in <= st->last_tick) ? 1u : 0u;
-    uint16_t next_tick = bad_tick ? st->last_tick : in->tick_in;
-
+    uint8_t l01_ok    = ((in->l01_reset_stb != 0u) && (in->l01_token == IREI_L01_TOKEN_MAGIC)) ? 1u : 0u;
     uint8_t bad_rc102 = (in->claim_d2_reversible != 0u) ? 1u : 0u;
     uint8_t bad_raw   = (in->req_raw_export != 0u) ? 1u : 0u;
     uint8_t bad_ros   = ((in->tag_sym != in->tag_ctl) ||
@@ -178,70 +183,73 @@ static inline irei_step_out_t irei_sluice_step(
     uint8_t bad_p1_k  = ((st->rfm_p == 1u) &&
                          ((in->g_barrier >= 0) || (in->latency_ticks > IREI_LAT_LOCKED_MAX))) ? 1u : 0u;
 
-    uint8_t hard_kill = (uint8_t)(bad_tick | bad_rc102 | bad_raw | bad_ros | bad_ifm | bad_p1_k);
+    uint8_t non_tick_kill = (uint8_t)(bad_rc102 | bad_raw | bad_ros | bad_ifm | bad_p1_k);
+    uint8_t l01_reepoch   = (l01_ok != 0u) && (non_tick_kill == 0u) && (in->tick_in > 0u) &&
+                            ((st->kill_latched != 0u) || (st->trap_latched != 0u) || (st->last_tick == 0xFFFFu));
+
+    uint8_t bad_tick  = ((!l01_reepoch) && (in->tick_in <= st->last_tick)) ? 1u : 0u;
+    uint8_t hard_kill = (uint8_t)(non_tick_kill | bad_tick);
 
     uint8_t out_state = IREI_GATE_HOLD;
     uint8_t actuate   = 0u;
 
-    st->last_tick = next_tick;
-
-    if (hard_kill != 0u) {
-        st->kill_latched = 1u;
+    if (l01_reepoch != 0u) {
+        st->last_tick    = in->tick_in;
+        st->kill_latched = 0u;
+        st->trap_latched = 0u;
         st->rfm_p        = 0u;
-        out_state        = IREI_GATE_KILL;
-    } else if (st->kill_latched != 0u) {
-        if ((in->l01_reset_stb != 0u) && (in->l01_token == IREI_L01_TOKEN_MAGIC)) {
-            st->kill_latched = 0u;
-            st->trap_latched = 0u;
-            st->rfm_p        = 0u;
-            out_state        = IREI_GATE_HOLD;
-        } else {
-            out_state = IREI_GATE_KILL;
-        }
-    } else if (st->trap_latched != 0u) {
-        if ((in->l01_reset_stb != 0u) && (in->l01_token == IREI_L01_TOKEN_MAGIC)) {
-            st->trap_latched = 0u;
-            st->rfm_p        = 0u;
-            out_state        = IREI_GATE_HOLD;
-        } else {
-            out_state = IREI_GATE_TRAP;
-        }
-    } else if (st->rfm_p == 0u) {
-        /* Beat P=0: Load RFM (A, B) and toggle P -> 1 in reversible HOLD (0 mV) */
-        st->rfm_a         = ((uint32_t)in->s_a << 16) | (uint32_t)in->s_b;
-        st->rfm_b         = irei_iks_feistel_fwd(in->s_a, in->s_b, in->m_ab, in->m_ba);
-        st->rosetta_tag_q = in->tag_sym;
-        st->cand_ifm_q    = in->cand_ifm_mask;
-        st->rfm_p         = 1u;
-        out_state         = IREI_GATE_HOLD;
+        out_state        = IREI_GATE_HOLD;
     } else {
-        /* Beat P=1: Return-bus Feistel audit, E-TOR/DST check, and IFM OR-fuse */
-        uint32_t rx_b = st->rfm_b ^ in->rfm_fault_xor;
-        uint32_t rec  = irei_iks_feistel_inv(rx_b, in->m_ab, in->m_ba);
-        st->rfm_p = 0u;
+        if (bad_tick == 0u) {
+            st->last_tick = in->tick_in;
+        }
 
-        if (rec != st->rfm_a) {
-            st->trap_latched = 1u;
-            out_state        = IREI_GATE_TRAP;
-        } else if ((in->latency_ticks > IREI_LAT_ACTIVE_MAX) || (in->pi_risk >= in->tau_limit)) {
-            st->trap_latched = 1u;
-            out_state        = IREI_GATE_TRAP;
+        if (hard_kill != 0u) {
+            st->kill_latched = 1u;
+            st->rfm_p        = 0u;
+            out_state        = IREI_GATE_KILL;
+        } else if (st->kill_latched != 0u) {
+            out_state = IREI_GATE_KILL;
+        } else if (st->trap_latched != 0u) {
+            out_state = IREI_GATE_TRAP;
+        } else if (st->rfm_p == 0u) {
+            st->rfm_a         = ((uint32_t)in->s_a << 16) | (uint32_t)in->s_b;
+            st->rfm_b         = irei_iks_feistel_fwd(in->s_a, in->s_b, in->m_ab, in->m_ba);
+            st->m_ab_q        = in->m_ab;
+            st->m_ba_q        = in->m_ba;
+            st->rosetta_tag_q = in->tag_sym;
+            st->cand_ifm_q    = in->cand_ifm_mask;
+            st->rfm_p         = 1u;
+            out_state         = IREI_GATE_HOLD;
         } else {
-            uint16_t delta_ifm = (uint16_t)(st->cand_ifm_q & (uint16_t)(~st->ifm_fuse_q));
-            uint16_t delta_pop = irei_popcount16(delta_ifm);
-            uint16_t req_heat  = irei_landauer_krj(delta_pop);
+            uint8_t mask_tamper = ((in->m_ab != st->m_ab_q) || (in->m_ba != st->m_ba_q)) ? 1u : 0u;
+            uint32_t rx_b       = st->rfm_b ^ in->rfm_fault_xor;
+            uint32_t rec        = irei_iks_feistel_inv(rx_b, st->m_ab_q, st->m_ba_q);
+            st->rfm_p = 0u;
 
-            if ((in->w_ext_id == 0u) || (in->paid_heat_krj < req_heat)) {
-                out_state = IREI_GATE_HOLD;
+            if ((mask_tamper != 0u) || (rec != st->rfm_a)) {
+                st->trap_latched = 1u;
+                out_state        = IREI_GATE_TRAP;
+            } else if ((in->latency_ticks > IREI_LAT_ACTIVE_MAX) || (in->pi_risk >= in->tau_limit)) {
+                st->trap_latched = 1u;
+                out_state        = IREI_GATE_TRAP;
             } else {
-                uint16_t fuse_next = (uint16_t)(st->ifm_fuse_q | delta_ifm);
-                uint32_t tag_pack  = ((uint32_t)st->rosetta_tag_q << 16) | (uint32_t)fuse_next;
-                uint32_t mix_in    = st->wal_tag ^ st->rfm_a ^ tag_pack;
-                st->ifm_fuse_q   = fuse_next;
-                st->commit_count = (uint16_t)(st->commit_count + 1u);
-                st->wal_tag      = irei_rotl32_7(mix_in) + (uint32_t)in->w_ext_id;
-                out_state        = IREI_GATE_OPEN;
-                actuate          = 1u;
+                uint16_t delta_ifm = (uint16_t)(st->cand_ifm_q & (uint16_t)(~st->ifm_fuse_q));
+                uint16_t delta_pop = irei_popcount16(delta_ifm);
+                uint32_t req_heat  = irei_landauer_krj(delta_pop);
+
+                if ((in->w_ext_id == 0u) || ((uint32_t)in->paid_heat_krj < req_heat) || (st->commit_count == 0xFFFFu)) {
+                    out_state = IREI_GATE_HOLD;
+                } else {
+                    uint16_t fuse_next = (uint16_t)(st->ifm_fuse_q | delta_ifm);
+                    uint32_t tag_pack  = ((uint32_t)st->rosetta_tag_q << 16) | (uint32_t)fuse_next;
+                    uint32_t mix_in    = st->wal_tag ^ st->rfm_a ^ tag_pack;
+                    st->ifm_fuse_q   = fuse_next;
+                    st->commit_count = (uint16_t)(st->commit_count + 1u);
+                    st->wal_tag      = irei_rotl32_7(mix_in) + (uint32_t)in->w_ext_id;
+                    out_state        = IREI_GATE_OPEN;
+                    actuate          = 1u;
+                }
             }
         }
     }

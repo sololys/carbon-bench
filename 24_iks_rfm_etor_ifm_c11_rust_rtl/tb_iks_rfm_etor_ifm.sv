@@ -3,6 +3,7 @@
 module tb_iks_rfm_etor_ifm;
     logic               clk;
     logic               rst_n;
+    logic               logic_rst_n;
     logic               step_en;
     logic        [15:0] tick_in;
     logic        [15:0] s_a;
@@ -38,6 +39,7 @@ module tb_iks_rfm_etor_ifm;
     iks_rfm_etor_ifm_sluice dut (
         .clk(clk),
         .rst_n(rst_n),
+        .logic_rst_n(logic_rst_n),
         .step_en(step_en),
         .tick_in(tick_in),
         .s_a(s_a),
@@ -122,9 +124,10 @@ module tb_iks_rfm_etor_ifm;
     endtask
 
     initial begin
-        clk     = 1'b0;
-        rst_n   = 1'b0;
-        step_en = 1'b0;
+        clk         = 1'b0;
+        rst_n       = 1'b0;
+        logic_rst_n = 1'b1;
+        step_en     = 1'b0;
         set_nominal(16'd1);
         #50;
         @(negedge clk);
@@ -151,7 +154,23 @@ module tb_iks_rfm_etor_ifm;
         /* V18 */ set_nominal(16'd18); l01_reset_stb = 1'b1; l01_token = 32'h5249534F; run_vec(18);
         /* V19 */ set_nominal(16'd19); req_raw_export = 1'b1; run_vec(19);
         /* V20 */ set_nominal(16'd20); claim_d2_reversible = 1'b1; l01_reset_stb = 1'b1; l01_token = 32'h5249534F; run_vec(20);
+        /* V21 */ set_nominal(16'd21); l01_reset_stb = 1'b1; l01_token = 32'h5249534F; run_vec(21);
+        /* V22 */ set_nominal(16'd65534); run_vec(22);
+        /* V23 */ set_nominal(16'd65535); m_ab = 16'h5555; run_vec(23);
+        /* V24 */ set_nominal(16'd65535); run_vec(24);
+        /* V25 */ set_nominal(16'd1); l01_reset_stb = 1'b1; l01_token = 32'h5249534F; run_vec(25);
 
+        /* Verify RESET_logic != RESET_safety preserves ifm_fuse_out == 0x0007 */
+        logic_rst_n = 1'b0;
+        @(posedge clk);
+        @(negedge clk);
+        logic_rst_n = 1'b1;
+        if (ifm_fuse_out !== 16'h0007 || commit_count_out !== 16'd2) begin
+            $display("[FAIL] logic_rst_n erased D2 IFM fuse scars!");
+            $finish(1);
+        end
+
+        $display("[ALL_IREI_RTL_VECTORS_PASS] 25/25 elementary sluice vectors + RESET_logic != RESET_safety verified.");
         $finish(0);
     end
 endmodule

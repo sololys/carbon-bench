@@ -1,6 +1,8 @@
 `timescale 1ns / 1ps
 
-module upduino_iks_rfm_ifm_top (
+module upduino_iks_rfm_ifm_top #(
+    parameter logic [17:0] LEASE_CYCLES = 18'd240000 /* 10.00 ms @ 24.00 MHz */
+) (
     input  wire rst_n_pin,
     input  wire l01_key_clear_n_pin,
     input  wire async_kill_n_pin,
@@ -34,21 +36,31 @@ module upduino_iks_rfm_ifm_top (
     );
 `endif
 
-    /* Sub-cycle copper E-stop latch (async_kill_n_pin low trips immediately) */
-    logic estop_latched;
-    always_ff @(posedge clk_24m or negedge async_kill_n_pin) begin
-        if (!async_kill_n_pin) begin
-            estop_latched <= 1'b1;
-        end else if (!rst_n_pin) begin
-            estop_latched <= 1'b0;
+    /* Cold power-on reset (POR) generator — runs once at bitstream boot, never re-triggered by rst_n_pin */
+    logic [2:0] por_cnt = 3'b000;
+    wire        por_rst_n = &por_cnt;
+    always_ff @(posedge clk_24m) begin
+        if (!por_rst_n) begin
+            por_cnt <= por_cnt + 3'd1;
         end
     end
 
-    /* 2-FF synchronizers on SPI lines & key switch */
-    logic [2:0] cs_sync, sck_sync;
-    logic [1:0] mosi_sync, key_sync;
+    /* 2-FF async-assert, sync-deassert logic-reset bridge on rst_n_pin */
+    logic [1:0] rst_sync = 2'b00;
     always_ff @(posedge clk_24m or negedge rst_n_pin) begin
         if (!rst_n_pin) begin
+            rst_sync <= 2'b00;
+        end else begin
+            rst_sync <= {rst_sync[0], 1'b1};
+        end
+    end
+    wire logic_rst_n = por_rst_n && rst_sync[1];
+
+    /* 2-FF synchronizers on SPI lines & L01 physical key switch */
+    logic [2:0] cs_sync, sck_sync;
+    logic [1:0] mosi_sync, key_sync;
+    always_ff @(posedge clk_24m) begin
+        if (!logic_rst_n) begin
             cs_sync   <= 3'b111;
             sck_sync  <= 3'b000;
             mosi_sync <= 2'b00;
@@ -87,8 +99,8 @@ module upduino_iks_rfm_ifm_top (
     wire crc_fb = crc_reg[15] ^ mosi_sync[1];
     wire [15:0] crc_next = {crc_reg[14:0], 1'b0} ^ (crc_fb ? 16'h1021 : 16'h0000);
 
-    always_ff @(posedge clk_24m or negedge rst_n_pin) begin
-        if (!rst_n_pin) begin
+    always_ff @(posedge clk_24m) begin
+        if (!logic_rst_n) begin
             rx_shreg    <= 64'd0;
             tx_shreg    <= 64'd0;
             bit_cnt     <= 7'd0;
@@ -132,11 +144,24 @@ module upduino_iks_rfm_ifm_top (
     wire        raw_req_en   = cmd_latched[6];
     wire        ifm_clr_en   = cmd_latched[5];
     wire        l01_stb_en   = cmd_latched[4] && (!key_sync[1]);
-    wire [15:0] paid_heat_w  = {4'd0, cmd_latched[3:0]} << 11; /* multiples of 2048 krJ */
+    wire [15:0] paid_heat_w  = {4'd0, cmd_latched[3:0]} << 11;
+
+    /* Sub-cycle copper E-stop latch: rst_n_pin CANNOT clear estop_latched; requires L01 key + verified frame */
+    logic estop_latched = 1'b0;
+    always_ff @(posedge clk_24m or negedge async_kill_n_pin) begin
+        if (!async_kill_n_pin) begin
+            estop_latched <= 1'b1;
+        end else if (!por_rst_n) begin
+            estop_latched <= 1'b0;
+        end else if (step_pulse && l01_stb_en && (!raw_req_en) && (!ifm_clr_en)) begin
+            estop_latched <= 1'b0;
+        end
+    end
 
     iks_rfm_etor_ifm_sluice u_core (
         .clk(clk_24m),
-        .rst_n(rst_n_pin),
+        .rst_n(por_rst_n),
+        .logic_rst_n(logic_rst_n),
         .step_en(step_pulse),
         .tick_in(tick_w),
         .s_a(sa_w),
@@ -169,16 +194,46 @@ module upduino_iks_rfm_ifm_top (
         .wal_tag_out(wal_tag_w)
     );
 
-    wire safe_open = actuate_5v_w && (!estop_latched) && async_kill_n_pin && (!frame_err);
+    /* Cycle-bounded actuation lease: drops optocoupler_open_pin to 0.00 V if SPI freezes */
+    logic [17:0] lease_cnt;
+    logic        step_pulse_d;
+    wire         lease_alive = (lease_cnt != 18'd0);
+
+    always_ff @(posedge clk_24m) begin
+        if (!logic_rst_n) begin
+            lease_cnt    <= 18'd0;
+            step_pulse_d <= 1'b0;
+        end else begin
+            step_pulse_d <= step_pulse;
+            if (frame_err || estop_latched || (!async_kill_n_pin) || (!actuate_5v_w && !step_pulse)) begin
+                lease_cnt <= 18'd0;
+            end else if (step_pulse_d && actuate_5v_w) begin
+                lease_cnt <= LEASE_CYCLES;
+            end else if (lease_alive) begin
+                lease_cnt <= lease_cnt - 18'd1;
+            end
+        end
+    end
+
+    wire kill_any  = kill_latched_w || estop_latched || (!async_kill_n_pin);
+    wire safe_open = actuate_5v_w && lease_alive && (!kill_any) && (!frame_err);
+    wire trap_only = trap_latched_w && (!kill_any);
+    wire hold_only = (gate_state_w == 8'h3C) && (!kill_any) && (!trap_only);
+
     assign optocoupler_open_pin = safe_open;
-    assign kill_crowbar_pin     = kill_latched_w || estop_latched || (!async_kill_n_pin);
+    assign kill_crowbar_pin     = kill_any;
     assign trap_latched_pin     = trap_latched_w;
     assign spi_err_pin          = frame_err;
 
+    /* Distinct optical signatures: OPEN=Green, HOLD=Blue, TRAP=Magenta(Blue+Red), KILL=Red */
+    wire led_g_en = safe_open;
+    wire led_b_en = hold_only || trap_only;
+    wire led_r_en = kill_any  || trap_only;
+
 `ifdef SIM
-    assign led_rgb0_g = ~safe_open;
-    assign led_rgb1_b = ~(gate_state_w == 8'h3C);
-    assign led_rgb2_r = ~(kill_latched_w || estop_latched);
+    assign led_rgb0_g = ~led_g_en;
+    assign led_rgb1_b = ~led_b_en;
+    assign led_rgb2_r = ~led_r_en;
 `else
     SB_RGBA_DRV #(
         .CURRENT_MODE("0b1"),
@@ -188,9 +243,9 @@ module upduino_iks_rfm_ifm_top (
     ) u_rgba (
         .CURREN(1'b1),
         .RGBLEDEN(1'b1),
-        .RGB0PWM(safe_open),
-        .RGB1PWM(gate_state_w == 8'h3C),
-        .RGB2PWM(kill_latched_w || estop_latched),
+        .RGB0PWM(led_g_en),
+        .RGB1PWM(led_b_en),
+        .RGB2PWM(led_r_en),
         .RGB0(led_rgb0_g),
         .RGB1(led_rgb1_b),
         .RGB2(led_rgb2_r)

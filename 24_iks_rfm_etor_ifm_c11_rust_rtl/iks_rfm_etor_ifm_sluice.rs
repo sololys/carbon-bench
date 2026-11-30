@@ -27,19 +27,22 @@ impl IfmCommitWitness {
     }
 }
 
+/// Sealed state machine: ALL fields private so safe Rust callers cannot clear kill_latched or ifm_fuse_q.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IreiSluiceState {
-    pub last_tick: u16,
-    pub rfm_a: u32,
-    pub rfm_b: u32,
-    pub rfm_p: u8,
-    pub rosetta_tag_q: u16,
-    pub cand_ifm_q: u16,
-    pub ifm_fuse_q: u16,
-    pub kill_latched: u8,
-    pub trap_latched: u8,
-    pub commit_count: u16,
-    pub wal_tag: u32,
+    last_tick: u16,
+    rfm_a: u32,
+    rfm_b: u32,
+    m_ab_q: u16,
+    m_ba_q: u16,
+    rfm_p: u8,
+    rosetta_tag_q: u16,
+    cand_ifm_q: u16,
+    ifm_fuse_q: u16,
+    kill_latched: u8,
+    trap_latched: u8,
+    commit_count: u16,
+    wal_tag: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,13 +120,9 @@ pub const fn iks_feistel_inv(packed_t: u32, m_ab: u16, m_ba: u16) -> u32 {
 }
 
 #[inline]
-pub const fn landauer_krj(n_bits: u16) -> u16 {
-    (n_bits << 11)
-        .wrapping_add(n_bits << 9)
-        .wrapping_add(n_bits << 8)
-        .wrapping_add(n_bits << 5)
-        .wrapping_add(n_bits << 2)
-        .wrapping_add(n_bits << 1)
+pub const fn landauer_krj(n_bits: u16) -> u32 {
+    let b = n_bits as u32;
+    (b << 11) + (b << 9) + (b << 8) + (b << 5) + (b << 2) + (b << 1)
 }
 
 impl IreiSluiceState {
@@ -132,6 +131,8 @@ impl IreiSluiceState {
             last_tick: 0,
             rfm_a: 0,
             rfm_b: 0,
+            m_ab_q: 0,
+            m_ba_q: 0,
             rfm_p: 0,
             rosetta_tag_q: 0,
             cand_ifm_q: 0,
@@ -143,10 +144,41 @@ impl IreiSluiceState {
         }
     }
 
-    pub fn step(&mut self, inp: &IreiStepIn) -> IreiStepOut {
-        let bad_tick = inp.tick_in <= self.last_tick;
-        let next_tick = if bad_tick { self.last_tick } else { inp.tick_in };
+    pub const fn last_tick(&self) -> u16 {
+        self.last_tick
+    }
+    pub const fn rfm_p(&self) -> u8 {
+        self.rfm_p
+    }
+    pub const fn ifm_fuse(&self) -> u16 {
+        self.ifm_fuse_q
+    }
+    pub const fn kill_latched(&self) -> u8 {
+        self.kill_latched
+    }
+    pub const fn trap_latched(&self) -> u8 {
+        self.trap_latched
+    }
+    pub const fn commit_count(&self) -> u16 {
+        self.commit_count
+    }
+    pub const fn wal_tag(&self) -> u32 {
+        self.wal_tag
+    }
 
+    /// RESET_logic != RESET_safety: clears transient D1 phase while preserving D2 scars & latches.
+    pub fn logic_reset(&mut self) {
+        self.rfm_a = 0;
+        self.rfm_b = 0;
+        self.m_ab_q = 0;
+        self.m_ba_q = 0;
+        self.rfm_p = 0;
+        self.rosetta_tag_q = 0;
+        self.cand_ifm_q = 0;
+    }
+
+    pub fn step(&mut self, inp: &IreiStepIn) -> IreiStepOut {
+        let l01_ok = (inp.l01_reset_stb != 0) && (inp.l01_token == IREI_L01_TOKEN_MAGIC);
         let bad_rc102 = inp.claim_d2_reversible != 0;
         let bad_raw = inp.req_raw_export != 0;
         let bad_ros = (inp.tag_sym != inp.tag_ctl)
@@ -156,73 +188,83 @@ impl IreiSluiceState {
         let bad_p1_k = (self.rfm_p == 1)
             && ((inp.g_barrier >= 0) || (inp.latency_ticks > IREI_LAT_LOCKED_MAX));
 
-        let hard_kill = bad_tick || bad_rc102 || bad_raw || bad_ros || bad_ifm || bad_p1_k;
+        let non_tick_kill = bad_rc102 || bad_raw || bad_ros || bad_ifm || bad_p1_k;
+        let l01_reepoch = l01_ok
+            && (!non_tick_kill)
+            && (inp.tick_in > 0)
+            && ((self.kill_latched != 0) || (self.trap_latched != 0) || (self.last_tick == 0xFFFF));
+
+        let bad_tick = (!l01_reepoch) && (inp.tick_in <= self.last_tick);
+        let hard_kill = non_tick_kill || bad_tick;
 
         let out_state: u8;
         let mut actuate: bool = false;
         let mut witness: Option<IfmCommitWitness> = None;
 
-        self.last_tick = next_tick;
-
-        if hard_kill {
-            self.kill_latched = 1;
+        if l01_reepoch {
+            self.last_tick = inp.tick_in;
+            self.kill_latched = 0;
+            self.trap_latched = 0;
             self.rfm_p = 0;
-            out_state = IREI_GATE_KILL;
-        } else if self.kill_latched != 0 {
-            if (inp.l01_reset_stb != 0) && (inp.l01_token == IREI_L01_TOKEN_MAGIC) {
-                self.kill_latched = 0;
-                self.trap_latched = 0;
-                self.rfm_p = 0;
-                out_state = IREI_GATE_HOLD;
-            } else {
-                out_state = IREI_GATE_KILL;
-            }
-        } else if self.trap_latched != 0 {
-            if (inp.l01_reset_stb != 0) && (inp.l01_token == IREI_L01_TOKEN_MAGIC) {
-                self.trap_latched = 0;
-                self.rfm_p = 0;
-                out_state = IREI_GATE_HOLD;
-            } else {
-                out_state = IREI_GATE_TRAP;
-            }
-        } else if self.rfm_p == 0 {
-            self.rfm_a = ((inp.s_a as u32) << 16) | (inp.s_b as u32);
-            self.rfm_b = iks_feistel_fwd(inp.s_a, inp.s_b, inp.m_ab, inp.m_ba);
-            self.rosetta_tag_q = inp.tag_sym;
-            self.cand_ifm_q = inp.cand_ifm_mask;
-            self.rfm_p = 1;
             out_state = IREI_GATE_HOLD;
         } else {
-            let rx_b = self.rfm_b ^ inp.rfm_fault_xor;
-            let rec = iks_feistel_inv(rx_b, inp.m_ab, inp.m_ba);
-            self.rfm_p = 0;
+            if !bad_tick {
+                self.last_tick = inp.tick_in;
+            }
 
-            if rec != self.rfm_a {
-                self.trap_latched = 1;
+            if hard_kill {
+                self.kill_latched = 1;
+                self.rfm_p = 0;
+                out_state = IREI_GATE_KILL;
+            } else if self.kill_latched != 0 {
+                out_state = IREI_GATE_KILL;
+            } else if self.trap_latched != 0 {
                 out_state = IREI_GATE_TRAP;
-            } else if (inp.latency_ticks > IREI_LAT_ACTIVE_MAX) || (inp.pi_risk >= inp.tau_limit) {
-                self.trap_latched = 1;
-                out_state = IREI_GATE_TRAP;
+            } else if self.rfm_p == 0 {
+                self.rfm_a = ((inp.s_a as u32) << 16) | (inp.s_b as u32);
+                self.rfm_b = iks_feistel_fwd(inp.s_a, inp.s_b, inp.m_ab, inp.m_ba);
+                self.m_ab_q = inp.m_ab;
+                self.m_ba_q = inp.m_ba;
+                self.rosetta_tag_q = inp.tag_sym;
+                self.cand_ifm_q = inp.cand_ifm_mask;
+                self.rfm_p = 1;
+                out_state = IREI_GATE_HOLD;
             } else {
-                let delta_ifm = self.cand_ifm_q & (!self.ifm_fuse_q);
-                let delta_pop = delta_ifm.count_ones() as u16;
-                let req_heat = landauer_krj(delta_pop);
+                let mask_tamper = (inp.m_ab != self.m_ab_q) || (inp.m_ba != self.m_ba_q);
+                let rx_b = self.rfm_b ^ inp.rfm_fault_xor;
+                let rec = iks_feistel_inv(rx_b, self.m_ab_q, self.m_ba_q);
+                self.rfm_p = 0;
 
-                if (inp.w_ext_id == 0) || (inp.paid_heat_krj < req_heat) {
-                    out_state = IREI_GATE_HOLD;
+                if mask_tamper || (rec != self.rfm_a) {
+                    self.trap_latched = 1;
+                    out_state = IREI_GATE_TRAP;
+                } else if (inp.latency_ticks > IREI_LAT_ACTIVE_MAX) || (inp.pi_risk >= inp.tau_limit) {
+                    self.trap_latched = 1;
+                    out_state = IREI_GATE_TRAP;
                 } else {
-                    let fuse_next = self.ifm_fuse_q | delta_ifm;
-                    let tag_pack = ((self.rosetta_tag_q as u32) << 16) | (fuse_next as u32);
-                    let mix_in = self.wal_tag ^ self.rfm_a ^ tag_pack;
-                    self.ifm_fuse_q = fuse_next;
-                    self.commit_count = self.commit_count.wrapping_add(1);
-                    self.wal_tag = rotl32_7(mix_in).wrapping_add(inp.w_ext_id as u32);
-                    out_state = IREI_GATE_OPEN;
-                    actuate = true;
-                    witness = Some(IfmCommitWitness {
-                        ifm_fuse: fuse_next,
-                        wal_tag: self.wal_tag,
-                    });
+                    let delta_ifm = self.cand_ifm_q & (!self.ifm_fuse_q);
+                    let delta_pop = delta_ifm.count_ones() as u16;
+                    let req_heat = landauer_krj(delta_pop);
+
+                    if (inp.w_ext_id == 0)
+                        || ((inp.paid_heat_krj as u32) < req_heat)
+                        || (self.commit_count == 0xFFFF)
+                    {
+                        out_state = IREI_GATE_HOLD;
+                    } else {
+                        let fuse_next = self.ifm_fuse_q | delta_ifm;
+                        let tag_pack = ((self.rosetta_tag_q as u32) << 16) | (fuse_next as u32);
+                        let mix_in = self.wal_tag ^ self.rfm_a ^ tag_pack;
+                        self.ifm_fuse_q = fuse_next;
+                        self.commit_count = self.commit_count + 1;
+                        self.wal_tag = rotl32_7(mix_in).wrapping_add(inp.w_ext_id as u32);
+                        out_state = IREI_GATE_OPEN;
+                        actuate = true;
+                        witness = Some(IfmCommitWitness {
+                            ifm_fuse: fuse_next,
+                            wal_tag: self.wal_tag,
+                        });
+                    }
                 }
             }
         }
