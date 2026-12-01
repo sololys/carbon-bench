@@ -1,0 +1,21 @@
+# ============================================================================
+# carbon-bench // Cell 27 — UPduino v3.1 (iCE40UP5K-SG48) Pin Constraints
+# Clean Bank 2 SPI Mode 0 (Pins 2, 3, 4, 6 — avoids NOR Flash 14..17)
+# ============================================================================
+set_io -pullup yes rst_n_pin             10
+set_io -pullup yes l01_key_clear_n_pin   25
+set_io -pullup yes async_kill_n_pin      28
+
+set_io -pullup yes spi_cs_n               2
+set_io             spi_sck                3
+set_io             spi_mosi               4
+set_io             spi_miso               6
+
+set_io             optocoupler_open_pin  27
+set_io             kill_crowbar_pin      31
+set_io             trap_latched_pin      32
+set_io             spi_err_pin           34
+
+set_io             led_rgb0_g            39
+set_io             led_rgb1_b            40
+set_io             led_rgb2_r            41
