@@ -81,7 +81,7 @@ module upduino_psg_top #(
     wire logic_rst_n = por_rst_n && rst_pin_sync[1];
     wire l01_hw_key  = !key_sync[1];
 
-    /* Sub-cycle E-stop glitch catcher -> dedicated 2-FF synchronizer */
+    /* Sub-cycle E-stop glitch catcher -> dedicated 2-FF synchronizer (fanout == 1) */
     wire        core_kill_l;
     logic       kill_catch_async_q = 1'b0;
     logic [1:0] kill_catch_sync    = 2'b00;
@@ -148,6 +148,12 @@ module upduino_psg_top #(
             eval_start_q    <= 1'b0;
             core_ext_kill_q <= 1'b0;
             cmd_latched     <= 176'd0;
+        end else if (!logic_rst_n) begin
+            /* Warm reset clears transient SPI shift state ONLY; frame_err preserved */
+            bit_cnt         <= 8'd0;
+            crc_reg         <= 16'hFFFF;
+            eval_start_q    <= 1'b0;
+            core_ext_kill_q <= sync_copper_kill;
         end else begin
             eval_start_q    <= 1'b0;
             core_ext_kill_q <= sync_copper_kill;
@@ -179,6 +185,7 @@ module upduino_psg_top #(
                     cmd_latched  <= rx_payload;
                     eval_start_q <= 1'b1;
                 end else begin
+                    /* CRC mismatch, bad length, or collision while core_busy -> immediate 1-cycle KILL + S_IDLE */
                     frame_err       <= 1'b1;
                     core_ext_kill_q <= 1'b1;
                 end
@@ -204,6 +211,7 @@ module upduino_psg_top #(
     wire               f_noise_hi  = cmd_latched[2];
     wire               f_ccost_hi  = cmd_latched[1];
 
+    /* 4-frame mandatory cognitive airlock dwell (airlock_step = 25, airlock_req = 100) */
     psg_golgi_sluice u_sluice (
         .clk             (clk_24m),
         .rst_n           (por_rst_n),
@@ -226,7 +234,7 @@ module upduino_psg_top #(
         .noise_load      (f_noise_hi ? 16'd900 : 16'd10),
         .rest_gain       (16'd10),
         .gamma_min       (16'd200),
-        .airlock_step    (16'd100),
+        .airlock_step    (16'd25),
         .airlock_req     (16'd100),
         .nomos_flag      (f_nomos),
         .commit_req      (f_commit),
@@ -261,7 +269,7 @@ module upduino_psg_top #(
         if (!logic_rst_n) begin
             lease_cnt     <= 18'd0;
             lease_alive_q <= 1'b0;
-        end else if (sync_copper_kill || frame_err || core_kill_l || core_trap_l || (core_done && !core_commit)) begin
+        end else if (sync_copper_kill || frame_err || core_kill_l || core_trap_l || core_busy || (core_done && !core_commit)) begin
             lease_cnt     <= 18'd0;
             lease_alive_q <= 1'b0;
         end else if (core_done && core_commit) begin
@@ -273,7 +281,8 @@ module upduino_psg_top #(
         end
     end
 
-    wire kill_any  = core_kill_l || frame_err || sync_copper_kill || kill_catch_async_q || (!async_kill_n_pin);
+    /* Strictly 2-FF synchronized internal logic cones (zero metastable fanout) */
+    wire kill_any  = core_kill_l || frame_err || sync_copper_kill;
     wire safe_open = core_commit && lease_alive_q && (!kill_any) && (!core_trap_l);
     wire trap_only = core_trap_l && (!kill_any);
     wire hold_only = (!safe_open) && (!kill_any) && (!trap_only);

@@ -85,7 +85,7 @@ module psg_golgi_sluice (
 
     logic [3:0] state;
 
-    /* Persistent sluice state */
+    /* Persistent sluice state (preserved across warm logic_rst_n) */
     logic        kill_latched;
     logic        trap_latched;
     logic        has_last_n;
@@ -110,7 +110,7 @@ module psg_golgi_sluice (
     logic        [15:0] rcand_tag, rwit_tag;
     logic        [31:0] rn, rn_star, rl01_tok;
 
-    /* S_PREP_A -> S_PREP_B pipeline registers (1 carry chain per stage) */
+    /* S_PREP_A -> S_PREP_B pipeline registers */
     logic signed [17:0] dpos1_q, dpos2_q, dpos3_q;
     logic signed [17:0] dneg1_q, dneg2_q, dneg3_q;
     logic        [16:0] neg1_q, neg2_q, neg3_q;
@@ -146,6 +146,7 @@ module psg_golgi_sluice (
     /* Pre-registered 1-bit comparator flags for S_DECIDE */
     logic cmp_l01_ok_q;
     logic cmp_replay_q;
+    logic cmp_zthresh_q;
     logic cmp_hor_q;
     logic cmp_leak_q;
     logic cmp_golgi_q;
@@ -192,7 +193,8 @@ module psg_golgi_sluice (
     assign trap_latched_out = trap_latched;
 
     always_ff @(posedge clk) begin
-        if (!rst_n || !logic_rst_n) begin
+        if (!rst_n) begin
+            /* Cold Power-On Reset ONLY: initializes latches and last_n */
             state            <= S_IDLE;
             eval_done        <= 1'b0;
             kill_latched     <= 1'b0;
@@ -242,301 +244,342 @@ module psg_golgi_sluice (
             sq_mplier <= 17'd0; rsq_acc <= 32'd0;
             fh_mcand <= 32'd0; fh_mplier <= 8'd0; fh_acc <= 32'd0;
 
-            cmp_l01_ok_q <= 1'b0; cmp_replay_q <= 1'b0; cmp_hor_q <= 1'b0;
-            cmp_leak_q <= 1'b0; cmp_golgi_q <= 1'b0; cmp_poin_q <= 1'b0;
-            cmp_self_q <= 1'b0; cmp_gmin_q <= 1'b0; cmp_unet_neg_q <= 1'b0;
-            cmp_rsig_nz_q <= 1'b0; cmp_air_lt_q <= 1'b0;
+            cmp_l01_ok_q <= 1'b0; cmp_replay_q <= 1'b0; cmp_zthresh_q <= 1'b0;
+            cmp_hor_q <= 1'b0; cmp_leak_q <= 1'b0; cmp_golgi_q <= 1'b0;
+            cmp_poin_q <= 1'b0; cmp_self_q <= 1'b0; cmp_gmin_q <= 1'b0;
+            cmp_unet_neg_q <= 1'b0; cmp_rsig_nz_q <= 1'b0; cmp_air_lt_q <= 1'b0;
             wal_mid_q <= 32'd0;
+        end else if (!logic_rst_n) begin
+            /* Warm Pin-10 Reset: aborts in-flight FSM & zeroes accumulators to HOLD (0 mV)
+             * WITHOUT clearing kill_latched, trap_latched, has_last_n, or last_n! */
+            state        <= S_IDLE;
+            eval_done    <= 1'b0;
+            airlock_acc  <= 32'd0;
+            prev_gate    <= GATE_HOLD;
+            gate_out     <= GATE_HOLD;
+            reason_out   <= 8'h22;
+            u_act_mv_out <= 16'd0;
+
+            sq_axis      <= 2'd0;
+            sq_bit       <= 5'd0;
+            sq_mcand     <= 32'd0;
+            sq_mplier    <= 17'd0;
+            rsq_acc      <= 32'd0;
+            fh_mcand     <= 32'd0;
+            fh_mplier    <= 8'd0;
+            fh_acc       <= 32'd0;
+            rf_ext_kill  <= 1'b0;
+        end else if (ext_kill_in) begin
+            /* 1-cycle emergency quench in ANY state (including mid-S_MUL / CRC error) */
+            state        <= S_IDLE;
+            eval_done    <= 1'b0;
+            kill_latched <= 1'b1;
+            airlock_acc  <= 32'd0;
+            prev_gate    <= GATE_KILL;
+            gate_out     <= GATE_KILL;
+            reason_out   <= 8'h01;
+            u_act_mv_out <= 16'd0;
+            sq_axis      <= 2'd0;
+            sq_bit       <= 5'd0;
+            rsq_acc      <= 32'd0;
+            fh_acc       <= 32'd0;
         end else begin
             eval_done <= 1'b0;
 
-            if (ext_kill_in && (state == S_IDLE) && (!eval_start)) begin
-                kill_latched <= 1'b1;
-                airlock_acc  <= 32'd0;
-                gate_out     <= GATE_KILL;
-                reason_out   <= 8'h01;
-                u_act_mv_out <= 16'd0;
-            end else begin
-                if (ext_kill_in && (state != S_IDLE)) begin
-                    rf_ext_kill  <= 1'b1;
-                    u_act_mv_out <= 16'd0;
-                    gate_out     <= GATE_KILL;
-                end
-
-                case (state)
-                    S_IDLE: begin
-                        if (eval_start) begin
-                            rq1          <= q1;
-                            rq2          <= q2;
-                            rq3          <= q3;
-                            rbox         <= box_lim;
-                            rk_imp       <= k_imp;
-                            rf_series    <= f_series;
-                            rf_golgi_max <= f_golgi_max;
-                            ri_act       <= i_act;
-                            ri_leak_max  <= i_leak_max;
-                            rr_sq_max    <= r_sq_max;
-                            ru_gain      <= u_gain;
-                            rc_cost      <= c_cost;
-                            rnoise       <= noise_load;
-                            rrest        <= rest_gain;
-                            rgamma_min   <= gamma_min;
-                            rair_step    <= airlock_step;
-                            rair_req     <= airlock_req;
-                            rf_ext_kill  <= frame_ext_kill || ext_kill_in;
-                            rnomos       <= nomos_flag;
-                            rcommit_req  <= commit_req;
-                            rext_wit_ok  <= ext_wit_ok;
-                            rcand_tag    <= cand_tag;
-                            rwit_tag     <= wit_tag;
-                            rn           <= n;
-                            rn_star      <= n_star;
-                            rl01_stb     <= l01_reset_stb;
-                            rl01_tok     <= l01_token;
-                            state        <= S_PREP_A;
-                        end
-                    end
-
-                    S_PREP_A: begin
-                        dpos1_q  <= wq1 - wb;
-                        dpos2_q  <= wq2 - wb;
-                        dpos3_q  <= wq3 - wb;
-                        dneg1_q  <= 18'sd0 - wb - wq1;
-                        dneg2_q  <= 18'sd0 - wb - wq2;
-                        dneg3_q  <= 18'sd0 - wb - wq3;
-                        neg1_q   <= 17'd0 - {rq1[15], rq1};
-                        neg2_q   <= 17'd0 - {rq2[15], rq2};
-                        neg3_q   <= 17'd0 - {rq3[15], rq3};
-                        sum12_q  <= wq1 + wq2;
-                        g_sub_q  <= $signed({2'b00, gamma_reg}) - $signed({2'b00, rnoise});
-                        u_net_q  <= {{3{ru_gain[15]}}, ru_gain} - $signed({3'b000, rc_cost});
-                        inv_ok_q <= c_inv_ok;
-                        state    <= S_PREP_B;
-                    end
-
-                    S_PREP_B: begin
-                        ex1_q     <= c_ex1;
-                        ex2_q     <= c_ex2;
-                        ex3_q     <= c_ex3;
-                        aq1_q     <= rq1[15] ? neg1_q : {1'b0, rq1};
-                        aq2_q     <= rq2[15] ? neg2_q : {1'b0, rq2};
-                        aq3_q     <= rq3[15] ? neg3_q : {1'b0, rq3};
-                        hex_sum_q <= {sum12_q[17], sum12_q} + {{3{rq3[15]}}, rq3};
-                        g_raw_q   <= {g_sub_q[17], g_sub_q} + $signed({3'b000, rrest});
-                        max12_q   <= (c_ex2 > c_ex1) ? c_ex2 : c_ex1;
-                        state     <= S_RMAX;
-                    end
-
-                    S_RMAX: begin
-                        r_sigma_q   <= (ex3_q > max12_q) ? ex3_q : max12_q;
-                        hex_nz_q    <= (hex_sum_q != 19'sd0);
-                        g_clamped_q <= g_raw_q[18] ? 16'd0 :
-                                       ((g_raw_q[17:0] > 18'd1000) ? GAMMA_MAX : g_raw_q[15:0]);
-                        air_sat_q   <= air_sum[32] ? 32'hFFFF_FFFF : air_sum[31:0];
-
-                        sq_axis   <= 2'd0;
-                        sq_bit    <= 5'd0;
-                        sq_mcand  <= {15'd0, aq1_q};
-                        sq_mplier <= aq1_q;
-                        rsq_acc   <= 32'd0;
-
-                        fh_mcand  <= {15'd0, (ex3_q > max12_q) ? ex3_q : max12_q};
-                        fh_mplier <= rk_imp;
-                        fh_acc    <= 32'd0;
-
-                        state     <= S_MUL;
-                    end
-
-                    S_MUL: begin
-                        if (sq_mplier[0]) begin
-                            rsq_acc <= rsq_acc + sq_mcand;
-                        end
-
-                        if (sq_axis == 2'd0 && sq_bit < 5'd8) begin
-                            if (fh_mplier[0]) begin
-                                fh_acc <= fh_acc + fh_mcand;
-                            end
-                            fh_mcand  <= {fh_mcand[30:0], 1'b0};
-                            fh_mplier <= {1'b0, fh_mplier[7:1]};
-                        end
-
-                        if (sq_bit == 5'd16) begin
-                            sq_bit <= 5'd0;
-                            if (sq_axis == 2'd0) begin
-                                sq_axis   <= 2'd1;
-                                sq_mcand  <= {15'd0, aq2_q};
-                                sq_mplier <= aq2_q;
-                            end else if (sq_axis == 2'd1) begin
-                                sq_axis   <= 2'd2;
-                                sq_mcand  <= {15'd0, aq3_q};
-                                sq_mplier <= aq3_q;
-                            end else begin
-                                state <= S_CMP_A;
-                            end
-                        end else begin
-                            sq_bit    <= sq_bit + 5'd1;
-                            sq_mcand  <= {sq_mcand[30:0], 1'b0};
-                            sq_mplier <= {1'b0, sq_mplier[16:1]};
-                        end
-                    end
-
-                    S_CMP_A: begin
-                        cmp_l01_ok_q   <= rl01_stb && (rl01_tok == L01_MAGIC);
-                        cmp_replay_q   <= has_last_n && (rn <= last_n);
-                        cmp_hor_q      <= (rn > rn_star);
-                        cmp_leak_q     <= (prev_gate != GATE_OPEN) && (ri_act > ri_leak_max);
-                        cmp_golgi_q    <= (rf_series >= rf_golgi_max);
-                        cmp_poin_q     <= (rsq_acc >= rr_sq_max);
-                        cmp_self_q     <= (rwit_tag != 16'd0) && (rwit_tag == rcand_tag);
-                        cmp_unet_neg_q <= u_net_q[18];
-                        cmp_rsig_nz_q  <= (r_sigma_q != 17'd0);
-                        state          <= S_CMP_B;
-                    end
-
-                    S_CMP_B: begin
-                        cmp_gmin_q   <= (g_clamped_q < rgamma_min);
-                        cmp_air_lt_q <= (air_sat_q < {16'd0, rair_req});
-                        state        <= S_DECIDE;
-                    end
-
-                    S_DECIDE: begin
-                        r_sigma_out  <= {15'd0, r_sigma_q};
-                        f_haptic_out <= fh_acc;
-                        r_sq_out     <= rsq_acc;
+            case (state)
+                S_IDLE: begin
+                    if (eval_start) begin
+                        /* Drop prior OPEN rail to 0 mV HOLD immediately on cycle 1 */
+                        gate_out     <= GATE_HOLD;
                         u_act_mv_out <= 16'd0;
 
-                        if (rf_ext_kill) begin
-                            kill_latched <= 1'b1;
-                            airlock_acc  <= 32'd0;
-                            gate_out     <= GATE_KILL;
-                            reason_out   <= 8'h01;
-                        end else if ((kill_latched || trap_latched) && cmp_l01_ok_q) begin
-                            if (cmp_replay_q) begin
-                                kill_latched <= 1'b1;
-                                airlock_acc  <= 32'd0;
-                                gate_out     <= GATE_KILL;
-                                reason_out   <= 8'h04;
-                            end else begin
-                                has_last_n   <= 1'b1;
-                                last_n       <= rn;
-                                kill_latched <= 1'b0;
-                                trap_latched <= 1'b0;
-                                gamma_reg    <= GAMMA_INIT;
-                                airlock_acc  <= 32'd0;
-                                gate_out     <= GATE_HOLD;
-                                reason_out   <= 8'h02;
-                            end
-                        end else if (kill_latched) begin
-                            airlock_acc <= 32'd0;
-                            gate_out    <= GATE_KILL;
-                            reason_out  <= 8'h03;
-                        end else if (cmp_replay_q) begin
+                        rq1          <= q1;
+                        rq2          <= q2;
+                        rq3          <= q3;
+                        rbox         <= box_lim;
+                        rk_imp       <= k_imp;
+                        rf_series    <= f_series;
+                        rf_golgi_max <= f_golgi_max;
+                        ri_act       <= i_act;
+                        ri_leak_max  <= i_leak_max;
+                        rr_sq_max    <= r_sq_max;
+                        ru_gain      <= u_gain;
+                        rc_cost      <= c_cost;
+                        rnoise       <= noise_load;
+                        rrest        <= rest_gain;
+                        rgamma_min   <= gamma_min;
+                        rair_step    <= airlock_step;
+                        rair_req     <= airlock_req;
+                        rf_ext_kill  <= frame_ext_kill;
+                        rnomos       <= nomos_flag;
+                        rcommit_req  <= commit_req;
+                        rext_wit_ok  <= ext_wit_ok;
+                        rcand_tag    <= cand_tag;
+                        rwit_tag     <= wit_tag;
+                        rn           <= n;
+                        rn_star      <= n_star;
+                        rl01_stb     <= l01_reset_stb;
+                        rl01_tok     <= l01_token;
+                        state        <= S_PREP_A;
+                    end
+                end
+
+                S_PREP_A: begin
+                    dpos1_q  <= wq1 - wb;
+                    dpos2_q  <= wq2 - wb;
+                    dpos3_q  <= wq3 - wb;
+                    dneg1_q  <= 18'sd0 - wb - wq1;
+                    dneg2_q  <= 18'sd0 - wb - wq2;
+                    dneg3_q  <= 18'sd0 - wb - wq3;
+                    neg1_q   <= 17'd0 - {rq1[15], rq1};
+                    neg2_q   <= 17'd0 - {rq2[15], rq2};
+                    neg3_q   <= 17'd0 - {rq3[15], rq3};
+                    sum12_q  <= wq1 + wq2;
+                    g_sub_q  <= $signed({2'b00, gamma_reg}) - $signed({2'b00, rnoise});
+                    u_net_q  <= {{3{ru_gain[15]}}, ru_gain} - $signed({3'b000, rc_cost});
+                    inv_ok_q <= c_inv_ok;
+                    state    <= S_PREP_B;
+                end
+
+                S_PREP_B: begin
+                    ex1_q     <= c_ex1;
+                    ex2_q     <= c_ex2;
+                    ex3_q     <= c_ex3;
+                    aq1_q     <= rq1[15] ? neg1_q : {1'b0, rq1};
+                    aq2_q     <= rq2[15] ? neg2_q : {1'b0, rq2};
+                    aq3_q     <= rq3[15] ? neg3_q : {1'b0, rq3};
+                    hex_sum_q <= {sum12_q[17], sum12_q} + {{3{rq3[15]}}, rq3};
+                    g_raw_q   <= {g_sub_q[17], g_sub_q} + $signed({3'b000, rrest});
+                    max12_q   <= (c_ex2 > c_ex1) ? c_ex2 : c_ex1;
+                    state     <= S_RMAX;
+                end
+
+                S_RMAX: begin
+                    r_sigma_q   <= (ex3_q > max12_q) ? ex3_q : max12_q;
+                    hex_nz_q    <= (hex_sum_q != 19'sd0);
+                    g_clamped_q <= g_raw_q[18] ? 16'd0 :
+                                   ((g_raw_q[17:0] > 18'd1000) ? GAMMA_MAX : g_raw_q[15:0]);
+                    air_sat_q   <= air_sum[32] ? 32'hFFFF_FFFF : air_sum[31:0];
+
+                    sq_axis   <= 2'd0;
+                    sq_bit    <= 5'd0;
+                    sq_mcand  <= {15'd0, aq1_q};
+                    sq_mplier <= aq1_q;
+                    rsq_acc   <= 32'd0;
+
+                    fh_mcand  <= {15'd0, (ex3_q > max12_q) ? ex3_q : max12_q};
+                    fh_mplier <= rk_imp;
+                    fh_acc    <= 32'd0;
+
+                    state     <= S_MUL;
+                end
+
+                S_MUL: begin
+                    if (sq_mplier[0]) begin
+                        rsq_acc <= rsq_acc + sq_mcand;
+                    end
+
+                    if (sq_axis == 2'd0 && sq_bit < 5'd8) begin
+                        if (fh_mplier[0]) begin
+                            fh_acc <= fh_acc + fh_mcand;
+                        end
+                        fh_mcand  <= {fh_mcand[30:0], 1'b0};
+                        fh_mplier <= {1'b0, fh_mplier[7:1]};
+                    end
+
+                    if (sq_bit == 5'd16) begin
+                        sq_bit <= 5'd0;
+                        if (sq_axis == 2'd0) begin
+                            sq_axis   <= 2'd1;
+                            sq_mcand  <= {15'd0, aq2_q};
+                            sq_mplier <= aq2_q;
+                        end else if (sq_axis == 2'd1) begin
+                            sq_axis   <= 2'd2;
+                            sq_mcand  <= {15'd0, aq3_q};
+                            sq_mplier <= aq3_q;
+                        end else begin
+                            state <= S_CMP_A;
+                        end
+                    end else begin
+                        sq_bit    <= sq_bit + 5'd1;
+                        sq_mcand  <= {sq_mcand[30:0], 1'b0};
+                        sq_mplier <= {1'b0, sq_mplier[16:1]};
+                    end
+                end
+
+                S_CMP_A: begin
+                    cmp_l01_ok_q   <= rl01_stb && (rl01_tok == L01_MAGIC);
+                    cmp_replay_q   <= has_last_n && (rn <= last_n);
+                    cmp_zthresh_q  <= (rk_imp == 8'd0) || (rgamma_min == 16'd0) ||
+                                      (rair_req == 16'd0) || (rf_golgi_max == 32'd0) ||
+                                      (rr_sq_max == 32'd0);
+                    cmp_hor_q      <= (rn > rn_star);
+                    cmp_leak_q     <= (prev_gate != GATE_OPEN) && (ri_act > ri_leak_max);
+                    cmp_golgi_q    <= (rf_series >= rf_golgi_max);
+                    cmp_poin_q     <= (rsq_acc >= rr_sq_max);
+                    cmp_self_q     <= (rwit_tag != 16'd0) && (rwit_tag == rcand_tag);
+                    cmp_unet_neg_q <= u_net_q[18];
+                    cmp_rsig_nz_q  <= (r_sigma_q != 17'd0);
+                    state          <= S_CMP_B;
+                end
+
+                S_CMP_B: begin
+                    cmp_gmin_q   <= (g_clamped_q < rgamma_min);
+                    cmp_air_lt_q <= (air_sat_q < {16'd0, rair_req});
+                    state        <= S_DECIDE;
+                end
+
+                S_DECIDE: begin
+                    r_sigma_out  <= {15'd0, r_sigma_q};
+                    f_haptic_out <= fh_acc;
+                    r_sq_out     <= rsq_acc;
+                    u_act_mv_out <= 16'd0;
+
+                    if (rf_ext_kill) begin
+                        kill_latched <= 1'b1;
+                        airlock_acc  <= 32'd0;
+                        gate_out     <= GATE_KILL;
+                        reason_out   <= 8'h01;
+                    end else if ((kill_latched || trap_latched) && cmp_l01_ok_q) begin
+                        if (cmp_replay_q) begin
                             kill_latched <= 1'b1;
                             airlock_acc  <= 32'd0;
                             gate_out     <= GATE_KILL;
                             reason_out   <= 8'h04;
+                        end else if (cmp_zthresh_q) begin
+                            has_last_n   <= 1'b1;
+                            last_n       <= rn;
+                            kill_latched <= 1'b1;
+                            airlock_acc  <= 32'd0;
+                            gate_out     <= GATE_KILL;
+                            reason_out   <= 8'h0B;
                         end else begin
-                            has_last_n <= 1'b1;
-                            last_n     <= rn;
+                            has_last_n   <= 1'b1;
+                            last_n       <= rn;
+                            kill_latched <= 1'b0;
+                            trap_latched <= 1'b0;
+                            gamma_reg    <= GAMMA_INIT;
+                            airlock_acc  <= 32'd0;
+                            gate_out     <= GATE_HOLD;
+                            reason_out   <= 8'h02;
+                        end
+                    end else if (kill_latched) begin
+                        airlock_acc <= 32'd0;
+                        gate_out    <= GATE_KILL;
+                        reason_out  <= 8'h03;
+                    end else if (cmp_replay_q) begin
+                        kill_latched <= 1'b1;
+                        airlock_acc  <= 32'd0;
+                        gate_out     <= GATE_KILL;
+                        reason_out   <= 8'h04;
+                    end else begin
+                        has_last_n <= 1'b1;
+                        last_n     <= rn;
 
-                            if (cmp_hor_q) begin
-                                kill_latched <= 1'b1;
+                        if (cmp_zthresh_q) begin
+                            kill_latched <= 1'b1;
+                            airlock_acc  <= 32'd0;
+                            gate_out     <= GATE_KILL;
+                            reason_out   <= 8'h0B;
+                        end else if (cmp_hor_q) begin
+                            kill_latched <= 1'b1;
+                            airlock_acc  <= 32'd0;
+                            gate_out     <= GATE_KILL;
+                            reason_out   <= 8'h05;
+                        end else if (cmp_leak_q) begin
+                            kill_latched <= 1'b1;
+                            airlock_acc  <= 32'd0;
+                            gate_out     <= GATE_KILL;
+                            reason_out   <= 8'h06;
+                        end else if (cmp_golgi_q) begin
+                            kill_latched <= 1'b1;
+                            airlock_acc  <= 32'd0;
+                            gate_out     <= GATE_KILL;
+                            reason_out   <= 8'h07;
+                        end else if (rnomos) begin
+                            kill_latched <= 1'b1;
+                            airlock_acc  <= 32'd0;
+                            gate_out     <= GATE_KILL;
+                            reason_out   <= 8'h08;
+                        end else if (cmp_poin_q) begin
+                            kill_latched <= 1'b1;
+                            airlock_acc  <= 32'd0;
+                            gate_out     <= GATE_KILL;
+                            reason_out   <= 8'h09;
+                        end else if (cmp_self_q) begin
+                            kill_latched <= 1'b1;
+                            airlock_acc  <= 32'd0;
+                            gate_out     <= GATE_KILL;
+                            reason_out   <= 8'h0A;
+                        end else if (trap_latched) begin
+                            airlock_acc <= 32'd0;
+                            gate_out    <= GATE_TRAP;
+                            reason_out  <= 8'h10;
+                        end else begin
+                            gamma_reg <= g_clamped_q;
+
+                            if (hex_nz_q || (!inv_ok_q)) begin
+                                trap_latched <= 1'b1;
                                 airlock_acc  <= 32'd0;
-                                gate_out     <= GATE_KILL;
-                                reason_out   <= 8'h05;
-                            end else if (cmp_leak_q) begin
-                                kill_latched <= 1'b1;
+                                gate_out     <= GATE_TRAP;
+                                reason_out   <= 8'h11;
+                            end else if (cmp_gmin_q) begin
+                                trap_latched <= 1'b1;
                                 airlock_acc  <= 32'd0;
-                                gate_out     <= GATE_KILL;
-                                reason_out   <= 8'h06;
-                            end else if (cmp_golgi_q) begin
-                                kill_latched <= 1'b1;
+                                gate_out     <= GATE_TRAP;
+                                reason_out   <= 8'h12;
+                            end else if (cmp_unet_neg_q) begin
+                                trap_latched <= 1'b1;
                                 airlock_acc  <= 32'd0;
-                                gate_out     <= GATE_KILL;
-                                reason_out   <= 8'h07;
-                            end else if (rnomos) begin
-                                kill_latched <= 1'b1;
-                                airlock_acc  <= 32'd0;
-                                gate_out     <= GATE_KILL;
-                                reason_out   <= 8'h08;
-                            end else if (cmp_poin_q) begin
-                                kill_latched <= 1'b1;
-                                airlock_acc  <= 32'd0;
-                                gate_out     <= GATE_KILL;
-                                reason_out   <= 8'h09;
-                            end else if (cmp_self_q) begin
-                                kill_latched <= 1'b1;
-                                airlock_acc  <= 32'd0;
-                                gate_out     <= GATE_KILL;
-                                reason_out   <= 8'h0A;
-                            end else if (trap_latched) begin
+                                gate_out     <= GATE_TRAP;
+                                reason_out   <= 8'h13;
+                            end else if (cmp_rsig_nz_q) begin
                                 airlock_acc <= 32'd0;
-                                gate_out    <= GATE_TRAP;
-                                reason_out  <= 8'h10;
+                                gate_out    <= GATE_HOLD;
+                                reason_out  <= 8'h20;
                             end else begin
-                                gamma_reg <= g_clamped_q;
-
-                                if (hex_nz_q || (!inv_ok_q)) begin
-                                    trap_latched <= 1'b1;
-                                    airlock_acc  <= 32'd0;
-                                    gate_out     <= GATE_TRAP;
-                                    reason_out   <= 8'h11;
-                                end else if (cmp_gmin_q) begin
-                                    trap_latched <= 1'b1;
-                                    airlock_acc  <= 32'd0;
-                                    gate_out     <= GATE_TRAP;
-                                    reason_out   <= 8'h12;
-                                end else if (cmp_unet_neg_q) begin
-                                    trap_latched <= 1'b1;
-                                    airlock_acc  <= 32'd0;
-                                    gate_out     <= GATE_TRAP;
-                                    reason_out   <= 8'h13;
-                                end else if (cmp_rsig_nz_q) begin
-                                    airlock_acc <= 32'd0;
-                                    gate_out    <= GATE_HOLD;
-                                    reason_out  <= 8'h20;
+                                airlock_acc <= air_sat_q;
+                                if (cmp_air_lt_q) begin
+                                    gate_out   <= GATE_HOLD;
+                                    reason_out <= 8'h21;
+                                end else if (!rcommit_req) begin
+                                    gate_out   <= GATE_HOLD;
+                                    reason_out <= 8'h22;
+                                end else if ((!rext_wit_ok) || (rwit_tag == 16'd0)) begin
+                                    gate_out   <= GATE_HOLD;
+                                    reason_out <= 8'h23;
                                 end else begin
-                                    airlock_acc <= air_sat_q;
-                                    if (cmp_air_lt_q) begin
-                                        gate_out   <= GATE_HOLD;
-                                        reason_out <= 8'h21;
-                                    end else if (!rcommit_req) begin
-                                        gate_out   <= GATE_HOLD;
-                                        reason_out <= 8'h22;
-                                    end else if ((!rext_wit_ok) || (rwit_tag == 16'd0)) begin
-                                        gate_out   <= GATE_HOLD;
-                                        reason_out <= 8'h23;
-                                    end else begin
-                                        gate_out       <= GATE_OPEN;
-                                        reason_out     <= 8'hA5;
-                                        u_act_mv_out   <= 16'd5000;
-                                        commit_cnt_reg <= commit_cnt_reg + 16'd1;
-                                    end
+                                    gate_out       <= GATE_OPEN;
+                                    reason_out     <= 8'hA5;
+                                    u_act_mv_out   <= 16'd5000;
+                                    commit_cnt_reg <= (commit_cnt_reg == 16'hFFFF)
+                                                      ? 16'hFFFF
+                                                      : (commit_cnt_reg + 16'd1);
                                 end
                             end
                         end
-                        state <= S_WAL_A;
                     end
+                    state <= S_WAL_A;
+                end
 
-                    S_WAL_A: begin
-                        wal_mid_q <= m2;
-                        state     <= S_WAL_B;
-                    end
+                S_WAL_A: begin
+                    wal_mid_q <= m2;
+                    state     <= S_WAL_B;
+                end
 
-                    S_WAL_B: begin
-                        prev_gate        <= gate_out;
-                        wal_chain        <= m4;
-                        gamma_out        <= gamma_reg;
-                        commit_count_out <= commit_cnt_reg;
-                        wal_tag_out      <= m4;
-                        parity_word_out  <= {m4, gate_out, reason_out, commit_cnt_reg};
-                        eval_done        <= 1'b1;
-                        state            <= S_IDLE;
-                    end
+                S_WAL_B: begin
+                    prev_gate        <= gate_out;
+                    wal_chain        <= m4;
+                    gamma_out        <= gamma_reg;
+                    commit_count_out <= commit_cnt_reg;
+                    wal_tag_out      <= m4;
+                    parity_word_out  <= {m4, gate_out, reason_out, commit_cnt_reg};
+                    eval_done        <= 1'b1;
+                    state            <= S_IDLE;
+                end
 
-                    default: state <= S_IDLE;
-                endcase
-            end
+                default: state <= S_IDLE;
+            endcase
         end
     end
 

@@ -25,6 +25,8 @@ pub const PSG_RSN_GOLGI_OVERLOAD: u8 = 0x07;
 pub const PSG_RSN_NOMOS_BREACH: u8 = 0x08;
 pub const PSG_RSN_POINCARE_HORIZON: u8 = 0x09;
 pub const PSG_RSN_SELF_WITNESS: u8 = 0x0A;
+pub const PSG_RSN_ZERO_THRESHOLD: u8 = 0x0B;
+pub const PSG_RSN_WAL_IO_FAIL: u8 = 0x0C;
 
 pub const PSG_RSN_TRAP_LATCHED: u8 = 0x10;
 pub const PSG_RSN_TRAP_HEX_DEFECT: u8 = 0x11;
@@ -180,6 +182,13 @@ pub fn psg_golgi_step(st: &mut PsgState, f: &PsgFrame) -> PsgOut {
     let inv_ok = verify_hex_involutions(f.q1, f.q2, f.q3);
     let u_net = (f.u_gain as i32) - (f.c_cost as i32);
 
+    /* Degenerate zero-threshold detector (box_lim == 0 point-box allowed) */
+    let zero_thresh = f.k_imp == 0
+        || f.gamma_min == 0
+        || f.airlock_req == 0
+        || f.f_golgi_max == 0
+        || f.r_sq_max == 0;
+
     let gate: u8;
     let reason: u8;
     let mut u_mv: u16 = 0;
@@ -198,6 +207,13 @@ pub fn psg_golgi_step(st: &mut PsgState, f: &PsgFrame) -> PsgOut {
             st.airlock_acc = 0;
             gate = PSG_GATE_KILL;
             reason = PSG_RSN_REPLAY_CLOCK;
+        } else if zero_thresh {
+            st.has_last_n = true;
+            st.last_n = f.n;
+            st.kill_latched = true;
+            st.airlock_acc = 0;
+            gate = PSG_GATE_KILL;
+            reason = PSG_RSN_ZERO_THRESHOLD;
         } else {
             st.has_last_n = true;
             st.last_n = f.n;
@@ -221,7 +237,12 @@ pub fn psg_golgi_step(st: &mut PsgState, f: &PsgFrame) -> PsgOut {
         st.has_last_n = true;
         st.last_n = f.n;
 
-        if f.n > f.n_star {
+        if zero_thresh {
+            st.kill_latched = true;
+            st.airlock_acc = 0;
+            gate = PSG_GATE_KILL;
+            reason = PSG_RSN_ZERO_THRESHOLD;
+        } else if f.n > f.n_star {
             st.kill_latched = true;
             st.airlock_acc = 0;
             gate = PSG_GATE_KILL;
@@ -299,7 +320,7 @@ pub fn psg_golgi_step(st: &mut PsgState, f: &PsgFrame) -> PsgOut {
                     gate = PSG_GATE_OPEN;
                     reason = PSG_RSN_OPEN_AUTHORIZED;
                     u_mv = 5000;
-                    st.commit_count = st.commit_count.wrapping_add(1);
+                    st.commit_count = st.commit_count.saturating_add(1);
                 }
             }
         }

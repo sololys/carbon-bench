@@ -1,6 +1,7 @@
 /* ============================================================================
  * Cell 29 — tb_psg_golgi.sv
- * 24-Vector Canonical Parity Testbench (Core RTL & Post-Synthesis Gate-Level)
+ * 36-Vector Canonical Parity + Warm Reset & Mid-S_MUL Quench Checks
+ * (Compatible with both Behavioral RTL & Yosys Post-Synthesis Gate Netlist)
  * ============================================================================ */
 
 `timescale 1ns / 1ps
@@ -136,6 +137,8 @@ module tb_psg_golgi;
         end
     endtask
 
+    integer cyc_chk;
+
     initial begin
         q1 = 0; q2 = 0; q3 = 0; box_lim = 100; k_imp = 12;
         f_series = 0; f_golgi_max = 1200; i_act = 0; i_leak_max = 5;
@@ -175,6 +178,93 @@ module tb_psg_golgi;
         run_vec(21,     20,   -10,   -10, 100, 12,  200, 1200,  0, 5, 60000, 30, 10,  10, 10, 200,  10, 100, 0, 1, 1, 1, 16'h0101, 16'h0909, 220, 5000, 0, 32'd0);
         run_vec(22,      0,     0,     0, 100, 12,    0, 1200,  0, 5, 60000, 20, 10,  10, 10, 200,  50, 100, 0, 0, 0, 0, 16'h0101, 16'h0000, 230, 5000, 1, 32'h4C30_3152);
         run_vec(23,     20,   -10,   -10, 100, 12,  200, 1200,  0, 5, 60000, 30, 10,  10, 10, 200, 100, 100, 0, 0, 1, 1, 16'h0101, 16'h0101, 240, 5000, 0, 32'd0);
+        run_vec(24,      0,     0,     0, 100, 12,    0, 1200,  0, 5, 60000, 20, 10,  10, 10, 200,  50, 100, 0, 0, 0, 0, 16'h0101, 16'h0000, 250, 5000, 1, 32'h4C30_3152);
+        run_vec(25,     20,   -10,   -10, 100,  0,  200, 1200,  0, 5, 60000, 30, 10,  10, 10, 200, 100, 100, 0, 0, 1, 1, 16'h0101, 16'h0909, 260, 5000, 0, 32'd0);
+        run_vec(26,      0,     0,     0, 100, 12,    0, 1200,  0, 5, 60000, 20, 10,  10, 10, 200,  50, 100, 0, 0, 0, 0, 16'h0101, 16'h0000, 270, 5000, 1, 32'h4C30_3152);
+        run_vec(27,     20,   -10,   -10, 100, 12,  200, 1200,  0, 5, 60000, 30, 10,  10, 10,   0, 100, 100, 0, 0, 1, 1, 16'h0101, 16'h0909, 280, 5000, 0, 32'd0);
+        run_vec(28,      0,     0,     0, 100, 12,    0, 1200,  0, 5, 60000, 20, 10,  10, 10, 200,  50, 100, 0, 0, 0, 0, 16'h0101, 16'h0000, 290, 5000, 1, 32'h4C30_3152);
+        run_vec(29,     20,   -10,   -10, 100, 12,  200, 1200,  0, 5, 60000, 30, 10,  10, 10, 200,   0,   0, 0, 0, 1, 1, 16'h0101, 16'h0909, 300, 5000, 0, 32'd0);
+        run_vec(30,      0,     0,     0, 100, 12,    0, 1200,  0, 5, 60000, 20, 10,  10, 10, 200,  50, 100, 0, 0, 0, 0, 16'h0101, 16'h0000, 310, 5000, 1, 32'h4C30_3152);
+        run_vec(31,     20,   -10,   -10, 100, 12,    0,    0,  0, 5, 60000, 30, 10,  10, 10, 200, 100, 100, 0, 0, 1, 1, 16'h0101, 16'h0909, 320, 5000, 0, 32'd0);
+        run_vec(32,      0,     0,     0, 100, 12,    0, 1200,  0, 5, 60000, 20, 10,  10, 10, 200,  50, 100, 0, 0, 0, 0, 16'h0101, 16'h0000, 330, 5000, 1, 32'h4C30_3152);
+        run_vec(33,      0,     0,     0, 100, 12,  200, 1200,  0, 5,     0, 30, 10,  10, 10, 200, 100, 100, 0, 0, 1, 1, 16'h0101, 16'h0909, 340, 5000, 0, 32'd0);
+        run_vec(34,      0,     0,     0, 100, 12,    0, 1200,  0, 5, 60000, 20, 10,  10, 10, 200,  50, 100, 0, 0, 0, 0, 16'h0101, 16'h0000, 350, 5000, 1, 32'h4C30_3152);
+        run_vec(35,      0,     0,     0,   0, 12,  200, 1200,  0, 5, 60000, 30, 10,  10, 10, 200, 100, 100, 0, 0, 1, 1, 16'h0101, 16'h0909, 360, 5000, 0, 32'd0);
+
+        /* ====================================================================
+         * Post-Vector Hardware Invariant Checks (Port-Only, Gate-Netlist Safe)
+         * ==================================================================== */
+
+        /* (b1) Right after Vec 35 OPEN (u_act_mv_out == 5000), launch frame_ext_kill / Golgi
+         * overload and verify u_act_mv_out drops to 0 on cycle 1 and stays 0 across all S_MUL cycles */
+        if (u_act_mv_out !== 16'd5000 || commit_out !== 1'b1) begin
+            $display("[FAIL] Expected Vec 35 OPEN prior to (b1)");
+            $finish(1);
+        end
+        @(negedge clk);
+        q1 = 16'sd20; q2 = -16'sd10; q3 = -16'sd10;
+        box_lim = 16'd100; k_imp = 8'd12;
+        f_series = 32'd1500; f_golgi_max = 32'd1200;
+        frame_ext_kill = 1'b1; n = 32'd370;
+        eval_start = 1'b1;
+        @(negedge clk);
+        eval_start = 1'b0;
+        frame_ext_kill = 1'b0;
+        cyc_chk = 0;
+        while (!eval_done && cyc_chk < 200) begin
+            if (u_act_mv_out !== 16'd0 || commit_out !== 1'b0 || gate_out === 8'hA5) begin
+                $display("[FAIL] (b1) OPEN hung high during S_MUL cycle %0d", cyc_chk);
+                $finish(1);
+            end
+            @(negedge clk);
+            cyc_chk = cyc_chk + 1;
+        end
+        if (gate_out !== 8'h00 || kill_latched_out !== 1'b1) begin
+            $display("[FAIL] (b1) Expected KILL after frame_ext_kill/Golgi");
+            $finish(1);
+        end
+
+        /* (a1) Warm logic_rst_n pulse MUST NOT clear kill_latched_out or last_n */
+        @(negedge clk);
+        logic_rst_n = 1'b0;
+        repeat (4) @(negedge clk);
+        logic_rst_n = 1'b1;
+        @(negedge clk);
+        if (kill_latched_out !== 1'b1 || gate_out !== 8'h3C || u_act_mv_out !== 16'd0) begin
+            $display("[FAIL] (a1) Warm reset corrupted kill_latched or HOLD output");
+            $finish(1);
+        end
+
+        /* (b2) Recover via L01 (n=390), start S_MUL (n=400), fire ext_kill_in mid-S_MUL -> 1-cycle abort */
+        @(negedge clk);
+        q1 = 0; q2 = 0; q3 = 0; f_series = 0; n = 32'd390;
+        l01_reset_stb = 1'b1; l01_token = 32'h4C30_3152;
+        eval_start = 1'b1;
+        @(negedge clk);
+        eval_start = 1'b0; l01_reset_stb = 1'b0; l01_token = 32'd0;
+        while (!eval_done) @(negedge clk);
+        if (kill_latched_out !== 1'b0) begin
+            $display("[FAIL] L01 recovery failed before (b2)");
+            $finish(1);
+        end
+
+        @(negedge clk);
+        n = 32'd400; commit_req = 1'b1; ext_wit_ok = 1'b1; wit_tag = 16'h0909;
+        eval_start = 1'b1;
+        @(negedge clk);
+        eval_start = 1'b0;
+        repeat (15) @(negedge clk); /* Deep inside 51-cycle S_MUL */
+        if (busy !== 1'b1) begin
+            $display("[FAIL] Expected busy == 1 mid-S_MUL");
+            $finish(1);
+        end
+        ext_kill_in = 1'b1;
+        @(negedge clk); /* Single rising clock edge elapsed! */
+        ext_kill_in = 1'b0;
+        if (busy !== 1'b0 || kill_latched_out !== 1'b1 || gate_out !== 8'h00 || u_act_mv_out !== 16'd0) begin
+            $display("[FAIL] (b2) Mid-S_MUL ext_kill_in did not abort to S_IDLE + KILL in 1 cycle");
+            $finish(1);
+        end
 
         $finish(0);
     end

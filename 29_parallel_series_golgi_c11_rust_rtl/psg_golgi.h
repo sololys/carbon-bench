@@ -4,7 +4,8 @@
  *
  * Epistemic boundary: L1 / L1.5 deterministic software & synthesizable RTL.
  * INSPIRED_BY != IMPLEMENTS != PROVES. Software SHA-256 WAL is an append-only
- * hash chain with POSIX fsync(), not physical WORM hardware without L3 fuses.
+ * hash chain with POSIX fsync() (0600, Durable-First: fsync < RAM < ACK), not
+ * physical WORM hardware without separate L3 fuses.
  * ============================================================================ */
 
 #ifndef PSG_GOLGI_H
@@ -15,6 +16,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -24,9 +26,9 @@
 #define PSG_GATE_TRAP  ((uint8_t)0x5Au)
 #define PSG_GATE_OPEN  ((uint8_t)0xA5u)
 
-#define PSG_L01_MAGIC  ((uint32_t)0x4C303152u)
-#define PSG_GAMMA_INIT ((uint16_t)1000u)
-#define PSG_GAMMA_MAX  ((uint16_t)1000u)
+#define PSG_L01_MAGIC   ((uint32_t)0x4C303152u)
+#define PSG_GAMMA_INIT  ((uint16_t)1000u)
+#define PSG_GAMMA_MAX   ((uint16_t)1000u)
 #define PSG_WAL_GENESIS ((uint32_t)0x50534730u)
 
 /* Deterministic reason codes */
@@ -40,6 +42,8 @@
 #define PSG_RSN_NOMOS_BREACH       ((uint8_t)0x08u)
 #define PSG_RSN_POINCARE_HORIZON   ((uint8_t)0x09u)
 #define PSG_RSN_SELF_WITNESS       ((uint8_t)0x0Au)
+#define PSG_RSN_ZERO_THRESHOLD     ((uint8_t)0x0Bu)
+#define PSG_RSN_WAL_IO_FAIL        ((uint8_t)0x0Cu)
 
 #define PSG_RSN_TRAP_LATCHED       ((uint8_t)0x10u)
 #define PSG_RSN_TRAP_HEX_DEFECT    ((uint8_t)0x11u)
@@ -137,7 +141,7 @@ static inline void psg_sha256_block(uint32_t h[8], const uint8_t block[64]) {
         0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u,
         0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
         0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u,
-        0x90befffaU, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
+        0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
     };
     uint32_t w[64];
     for (int i = 0; i < 16; ++i) {
@@ -203,7 +207,6 @@ static inline void psg_sha256(const uint8_t *msg, size_t len, uint8_t out[32]) {
 
 /* Verify exact 3-axis hexagonal involutions R_1^2 == I, R_2^2 == I, R_3^2 == I */
 static inline int psg_verify_hex_involutions(int16_t q1, int16_t q2, int16_t q3) {
-    /* R1(a,b,c) = (a,c,b), R2(a,b,c) = (c,b,a), R3(a,b,c) = (b,a,c) */
     int16_t r1_a = q1, r1_b = q3, r1_c = q2;
     int16_t r1_2a = r1_a, r1_2b = r1_c, r1_2c = r1_b;
 
@@ -242,6 +245,11 @@ static inline void psg_state_init(psg_state_t *st) {
     st->wal_chain = PSG_WAL_GENESIS;
 }
 
+static inline void psg_put_u16_be(uint8_t *p, uint16_t v) {
+    p[0] = (uint8_t)((v >> 8) & 0xFFu);
+    p[1] = (uint8_t)(v & 0xFFu);
+}
+
 static inline void psg_put_u32_be(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)((v >> 24) & 0xFFu);
     p[1] = (uint8_t)((v >> 16) & 0xFFu);
@@ -249,14 +257,15 @@ static inline void psg_put_u32_be(uint8_t *p, uint32_t v) {
     p[3] = (uint8_t)(v & 0xFFu);
 }
 
-/* Append 256-byte tamper-evident SHA-256 hash-chained WAL entry + POSIX fsync */
-static inline int psg_append_wal_256b(const char *path, psg_state_t *st, const psg_frame_t *f, const psg_out_t *o) {
+/* Durable-First (fsync < RAM < ACK) 256-byte SHA-256 WAL append (mode 0600).
+ * On any open/write/fsync/close failure, st->sha256_head stays untouched and
+ * the sluice transitions fail-closed to latched KILL (0 mV). */
+static inline int psg_append_wal_256b(const char *path, psg_state_t *st, const psg_frame_t *f, psg_out_t *o) {
     if (path == NULL) {
         return 0;
     }
     uint8_t rec[256];
     memset(rec, 0, sizeof(rec));
-    /* Header magic "PSGWAL29" */
     memcpy(rec, "PSGWAL29", 8u);
     memcpy(rec + 8u, st->sha256_head, 32u);
     psg_put_u32_be(rec + 40u, f->n);
@@ -271,26 +280,85 @@ static inline int psg_append_wal_256b(const char *path, psg_state_t *st, const p
     psg_put_u32_be(rec + 76u, o->wal_tag);
     rec[80] = o->gate;
     rec[81] = o->reason;
-    rec[82] = (uint8_t)((o->u_act_mv >> 8) & 0xFFu);
-    rec[83] = (uint8_t)(o->u_act_mv & 0xFFu);
-    rec[84] = (uint8_t)((o->gamma_out >> 8) & 0xFFu);
-    rec[85] = (uint8_t)(o->gamma_out & 0xFFu);
-    rec[86] = (uint8_t)((o->commit_count >> 8) & 0xFFu);
-    rec[87] = (uint8_t)(o->commit_count & 0xFFu);
+    psg_put_u16_be(rec + 82u, o->u_act_mv);
+    psg_put_u16_be(rec + 84u, o->gamma_out);
+    psg_put_u16_be(rec + 86u, o->commit_count);
+
+    /* Pack full witness, current, and 3-axis coordinate context into SHA-256 block */
+    psg_put_u16_be(rec + 88u,  (uint16_t)f->q1);
+    psg_put_u16_be(rec + 90u,  (uint16_t)f->q2);
+    psg_put_u16_be(rec + 92u,  (uint16_t)f->q3);
+    psg_put_u16_be(rec + 94u,  f->box_lim);
+    psg_put_u16_be(rec + 96u,  f->wit_tag);
+    psg_put_u16_be(rec + 98u,  f->cand_tag);
+    psg_put_u16_be(rec + 100u, f->i_act);
+    psg_put_u16_be(rec + 102u, f->i_leak_max);
+    psg_put_u32_be(rec + 104u, f->r_sq_max);
+    psg_put_u16_be(rec + 108u, (uint16_t)f->u_gain);
+    psg_put_u16_be(rec + 110u, f->c_cost);
+    psg_put_u16_be(rec + 112u, f->noise_load);
+    psg_put_u16_be(rec + 114u, f->rest_gain);
+    psg_put_u16_be(rec + 116u, f->gamma_min);
+    psg_put_u16_be(rec + 118u, f->airlock_step);
+    psg_put_u16_be(rec + 120u, f->airlock_req);
+    rec[122] = f->k_imp;
+    rec[123] = (uint8_t)((((f->ext_kill != 0u) ? 1u : 0u) << 4)
+                       | (((f->nomos_flag != 0u) ? 1u : 0u) << 3)
+                       | (((f->commit_req != 0u) ? 1u : 0u) << 2)
+                       | (((f->ext_wit_ok != 0u) ? 1u : 0u) << 1)
+                       | ((f->l01_reset_stb != 0u) ? 1u : 0u));
+    psg_put_u32_be(rec + 124u, f->l01_token);
 
     uint8_t digest[32];
     psg_sha256(rec, 224u, digest);
     memcpy(rec + 224u, digest, 32u);
-    memcpy(st->sha256_head, digest, 32u);
 
-    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0600);
     if (fd < 0) {
+        st->kill_latched = 1u;
+        st->airlock_acc  = 0u;
+        st->prev_gate    = PSG_GATE_KILL;
+        o->gate          = PSG_GATE_KILL;
+        o->reason        = PSG_RSN_WAL_IO_FAIL;
+        o->u_act_mv      = 0u;
         return -1;
     }
-    ssize_t wr = write(fd, rec, sizeof(rec));
-    int sync_rc = fsync(fd);
-    close(fd);
-    return (wr == (ssize_t)sizeof(rec) && sync_rc == 0) ? 0 : -1;
+
+    size_t written = 0u;
+    int io_ok = 1;
+    while (written < sizeof(rec)) {
+        ssize_t n_wr = write(fd, rec + written, sizeof(rec) - written);
+        if (n_wr < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            io_ok = 0;
+            break;
+        }
+        if (n_wr == 0) {
+            io_ok = 0;
+            break;
+        }
+        written += (size_t)n_wr;
+    }
+
+    int sync_rc = io_ok ? fsync(fd) : -1;
+    int close_rc = close(fd);
+
+    if (!io_ok || sync_rc != 0 || close_rc != 0) {
+        /* st->sha256_head untouched; quench sluice fail-closed */
+        st->kill_latched = 1u;
+        st->airlock_acc  = 0u;
+        st->prev_gate    = PSG_GATE_KILL;
+        o->gate          = PSG_GATE_KILL;
+        o->reason        = PSG_RSN_WAL_IO_FAIL;
+        o->u_act_mv      = 0u;
+        return -1;
+    }
+
+    /* Commit RAM hash head ONLY after durable fsync + close succeed */
+    memcpy(st->sha256_head, digest, 32u);
+    return 0;
 }
 
 static inline psg_out_t psg_golgi_step(psg_state_t *st, const psg_frame_t *f) {
@@ -316,6 +384,13 @@ static inline psg_out_t psg_golgi_step(psg_state_t *st, const psg_frame_t *f) {
 
     int32_t u_net = (int32_t)f->u_gain - (int32_t)f->c_cost;
 
+    /* Degenerate zero-threshold detector (box_lim == 0 point-box allowed) */
+    int zero_thresh = (f->k_imp == 0u)
+                   || (f->gamma_min == 0u)
+                   || (f->airlock_req == 0u)
+                   || (f->f_golgi_max == 0u)
+                   || (f->r_sq_max == 0u);
+
     uint8_t  gate   = PSG_GATE_HOLD;
     uint8_t  reason = PSG_RSN_HOLD_NO_COMMIT_REQ;
     uint16_t u_mv   = 0u;
@@ -334,6 +409,13 @@ static inline psg_out_t psg_golgi_step(psg_state_t *st, const psg_frame_t *f) {
             st->airlock_acc  = 0u;
             gate   = PSG_GATE_KILL;
             reason = PSG_RSN_REPLAY_CLOCK;
+        } else if (zero_thresh) {
+            st->has_last_n   = 1u;
+            st->last_n       = f->n;
+            st->kill_latched = 1u;
+            st->airlock_acc  = 0u;
+            gate   = PSG_GATE_KILL;
+            reason = PSG_RSN_ZERO_THRESHOLD;
         } else {
             st->has_last_n   = 1u;
             st->last_n       = f->n;
@@ -357,7 +439,12 @@ static inline psg_out_t psg_golgi_step(psg_state_t *st, const psg_frame_t *f) {
         st->has_last_n = 1u;
         st->last_n     = f->n;
 
-        if (f->n > f->n_star) {
+        if (zero_thresh) {
+            st->kill_latched = 1u;
+            st->airlock_acc  = 0u;
+            gate   = PSG_GATE_KILL;
+            reason = PSG_RSN_ZERO_THRESHOLD;
+        } else if (f->n > f->n_star) {
             st->kill_latched = 1u;
             st->airlock_acc  = 0u;
             gate   = PSG_GATE_KILL;
@@ -436,7 +523,9 @@ static inline psg_out_t psg_golgi_step(psg_state_t *st, const psg_frame_t *f) {
                     gate   = PSG_GATE_OPEN;
                     reason = PSG_RSN_OPEN_AUTHORIZED;
                     u_mv   = 5000u;
-                    st->commit_count = (uint16_t)(st->commit_count + 1u);
+                    if (st->commit_count < 0xFFFFu) {
+                        st->commit_count = (uint16_t)(st->commit_count + 1u);
+                    }
                 }
             }
         }

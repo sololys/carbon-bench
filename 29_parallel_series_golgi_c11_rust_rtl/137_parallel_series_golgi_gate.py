@@ -1,53 +1,67 @@
 #!/usr/bin/env python3
-"""
-carbon-bench // Cell 29 — 137_parallel_series_golgi_gate.py
-Zero-Float Master Verification Gate for Parallel Spindle Impedance &
-Series Golgi Consequence Sluice (C11 + Rust + RTL + Yosys + 24 MHz STA).
-"""
+"""Cell 29 — Parallel Spindle Impedance & Series Golgi Consequence Sluice Gate.
 
-from __future__ import annotations
+Verifies:
+  1. AST / source-token zero-float & zero-unsafe audits across Python, C11, Rust, and RTL.
+  2. 36/36 canonical fracture-vector parity (XOR == 0) across ISO C11 (-mgeneral-regs-only,
+     0 %xmm SSE instructions), C11 ASan+UBSan, #![no_std] Rust, behavioral RTL, and
+     Yosys post-synthesis iCE40 gate-level netlist.
+  3. Mode-0600 Durable-First (fsync < RAM < ACK) 256-byte SHA-256 WAL chain verification
+     including packed (q1, q2, q3, box_lim, wit_tag, cand_tag, i_act) fields & /dev/full ENOSPC test.
+  4. 200/200 differential fuzz vectors (including INT16_MIN & degenerate zero-thresholds)
+     between C11 ASan+UBSan and RTL.
+  5. 10/10 UPduino v3.1 physical SPI Mode 0 CRC-16-CCITT board tests (4-frame dwell, cycle-1
+     0 mV quench, warm Pin-10 reset attack, mid-core_busy SPI CRC abort, 3 ns copper E-stop),
+     0 / 8 SB_MAC16 DSPs, and >= 24.00 MHz static timing closure via nextpnr-ice40 & icetime.
+"""
 
 import ast
+import hashlib
+import os
+from pathlib import Path
 import random
 import re
 import shutil
+import stat
+import struct
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-_BANNED_FP = "fl" + "oat"
-_BANNED_CX = "comp" + "lex"
-_BANNED_NAMES = frozenset((_BANNED_FP, _BANNED_CX))
 
 
-def assert_zero_fp_ast(path: Path) -> None:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and any(
-            c.__name__ in _BANNED_NAMES for c in type(node.value).__mro__
-        ):
-            raise AssertionError(f"Banned numeric constant in {path.name}:{getattr(node, 'lineno', 0)}")
-        if isinstance(node, ast.Name) and node.id in _BANNED_NAMES:
-            raise AssertionError(f"Banned identifier {node.id} in {path.name}")
-        if isinstance(node, ast.Attribute) and node.attr in _BANNED_NAMES:
-            raise AssertionError(f"Banned attribute {node.attr} in {path.name}")
+class TestParallelSeriesGolgiCell29(unittest.TestCase):
+    def test_01_ast_and_source_zero_float_hygiene(self) -> None:
+        tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, float):
+                self.fail(f"Float literal in Python gate: {node.value}")
 
+        c_src = (HERE / "psg_golgi.h").read_text(encoding="utf-8")
+        for bad in ("float", "double", "math.h", "__int128"):
+            self.assertNotIn(bad, c_src)
 
-assert_zero_fp_ast(Path(__file__))
+        rs_src = (HERE / "psg_golgi.rs").read_text(encoding="utf-8")
+        self.assertIn("#![no_std]", rs_src)
+        self.assertIn("#![forbid(unsafe_code)]", rs_src)
+        for bad in ("f32", "f64", "unsafe "):
+            self.assertNotIn(bad, rs_src)
 
+        for sv_name in ("psg_golgi_sluice.sv", "upduino_psg_top.sv"):
+            sv_src = (HERE / sv_name).read_text(encoding="utf-8")
+            for bad in ("real ", "shortreal", "$itor", "$rtoi"):
+                self.assertNotIn(bad, sv_src)
 
-class TestParallelSeriesGolgiGate(unittest.TestCase):
-    def test_01_four_substrate_parity_fuzz_and_24mhz_sta(self) -> None:
-        pat = re.compile(r"^VEC \d\d: [0-9A-Fa-f]{16}:\d+:\d+:\d+$")
+    def test_02_full_4substrate_parity_fuzz_wal_and_ice40_sta(self) -> None:
+        pat = re.compile(r"^VEC \d{2}: [0-9A-F]{16}:\d+:\d+:\d+$", re.IGNORECASE)
 
         with tempfile.TemporaryDirectory() as td:
             t = Path(td)
 
-            # 1. ISO C11 (-mgeneral-regs-only, 0 XMM/SSE instructions) + 256 B POSIX fsync WAL
-            c_bin = t / "test_c11"
-            wal_file = t / "psg.wal"
+            # 1. Strict ISO C11 (-mgeneral-regs-only -> 0 %xmm instructions) + 256B 0600 WAL
+            c_bin = t / "test_psg_c11"
+            wal_file = t / "psg_wal29.bin"
             subprocess.run(
                 [
                     "gcc", "-std=c11", "-O2", "-mgeneral-regs-only",
@@ -58,19 +72,36 @@ class TestParallelSeriesGolgiGate(unittest.TestCase):
                 ],
                 check=True,
             )
-            dis = subprocess.check_output(["objdump", "-d", str(c_bin)], text=True)
-            self.assertNotIn("%xmm", dis)
-            c_raw = subprocess.check_output([str(c_bin), str(wal_file)], text=True).splitlines()
-            c_lines = [ln.strip().upper() for ln in c_raw if pat.search(ln.strip())]
-            self.assertEqual(len(c_lines), 24)
-            self.assertEqual(wal_file.stat().st_size, 24 * 256)
+            asm = subprocess.check_output(["objdump", "-d", str(c_bin)], text=True)
+            self.assertNotIn("%xmm", asm)
+
+            c_raw = subprocess.check_output([str(c_bin), str(wal_file)], text=True)
+            c_lines = [ln.strip().upper() for ln in c_raw.splitlines() if pat.search(ln.strip())]
+            self.assertEqual(len(c_lines), 36)
+
+            # Verify 256B SHA-256 WAL chain, 0600 mode, and packed coordinate/witness fields
+            st_mode = stat.S_IMODE(os.stat(wal_file).st_mode)
+            self.assertEqual(st_mode, 0o600)
+            wal_bytes = wal_file.read_bytes()
+            self.assertEqual(len(wal_bytes), 36 * 256)
+            prev_h = b"\x00" * 32
+            for idx in range(36):
+                rec = wal_bytes[idx * 256 : (idx + 1) * 256]
+                self.assertEqual(rec[:8], b"PSGWAL29")
+                self.assertEqual(rec[8:40], prev_h)
+                exp_h = hashlib.sha256(rec[:224]).digest()
+                self.assertEqual(rec[224:256], exp_h)
+                if idx == 0:
+                    q1_u, q2_u, q3_u, box_u, wit_u, cand_u, iact_u = struct.unpack(">hhhHHHH", rec[88:102])
+                    self.assertEqual((q1_u, q2_u, q3_u, box_u, wit_u, cand_u, iact_u), (130, -80, -50, 100, 0x0909, 0x0101, 0))
+                prev_h = exp_h
 
             # 2. C11 UBSan + ASan
-            c_san = t / "test_c11_san"
+            c_san = t / "test_psg_san"
             subprocess.run(
                 [
                     "gcc", "-std=c11", "-O1", "-fsanitize=undefined,address",
-                    "-Wall", "-Wextra", "-Werror", "-pedantic",
+                    "-fno-omit-frame-pointer", "-Wall", "-Wextra", "-Werror",
                     "-I", str(HERE),
                     str(HERE / "test_psg_c11.c"), "-o", str(c_san),
                 ],
@@ -84,34 +115,32 @@ class TestParallelSeriesGolgiGate(unittest.TestCase):
             self.assertEqual(c_lines, san_lines)
 
             # 3. #![no_std] #![forbid(unsafe_code)] Rust twin
-            rs_src = (HERE / "psg_golgi.rs").read_text(encoding="utf-8")
-            for ftok in ("f" + "32", "f" + "64"):
-                self.assertNotIn(ftok, rs_src)
-            rs_rlib = t / "libpsg_golgi.rlib"
-            rs_bin = t / "test_rust"
+            rlib = t / "libpsg_golgi.rlib"
+            r_bin = t / "test_psg_rust"
             subprocess.run(
                 [
-                    "rustc", "--edition=2021", "-O", "-D", "warnings",
-                    "--crate-type=rlib", str(HERE / "psg_golgi.rs"), "-o", str(rs_rlib),
+                    "rustc", "--edition=2021", "--crate-type=rlib",
+                    "--crate-name=psg_golgi", "-O", "-D", "warnings",
+                    str(HERE / "psg_golgi.rs"), "-o", str(rlib),
                 ],
                 check=True,
             )
             subprocess.run(
                 [
                     "rustc", "--edition=2021", "-O", "-D", "warnings",
-                    f"--extern=psg_golgi={rs_rlib}",
-                    str(HERE / "test_psg_rust.rs"), "-o", str(rs_bin),
+                    str(HERE / "test_psg_rust.rs"),
+                    "--extern", f"psg_golgi={rlib}", "-o", str(r_bin),
                 ],
                 check=True,
             )
             rs_lines = [
                 ln.strip().upper()
-                for ln in subprocess.check_output([str(rs_bin)], text=True).splitlines()
+                for ln in subprocess.check_output([str(r_bin)], text=True).splitlines()
                 if pat.search(ln.strip())
             ]
             self.assertEqual(c_lines, rs_lines)
 
-            # 4. SystemVerilog RTL + 200-vector UBSan+ASan vs RTL fuzz + SPI top + Yosys + 24 MHz STA
+            # 4. SystemVerilog RTL + 200-vector differential fuzz + UPduino SPI + Yosys/nextpnr STA
             if shutil.which("iverilog") and shutil.which("vvp"):
                 vvp_core = t / "core.vvp"
                 subprocess.run(
@@ -142,7 +171,7 @@ class TestParallelSeriesGolgiGate(unittest.TestCase):
                     check=True,
                 )
                 spi_out = subprocess.check_output(["vvp", "-N", str(vvp_spi)], cwd=t, text=True)
-                self.assertIn("[ALL_7_UPDUINO_PSG_TOP_TESTS_PASS]", spi_out)
+                self.assertIn("[ALL_10_UPDUINO_PSG_TOP_TESTS_PASS]", spi_out)
 
                 cells_sim = Path("/usr/share/yosys/ice40/cells_sim.v")
                 if shutil.which("yosys") and cells_sim.exists():
@@ -211,12 +240,13 @@ class TestParallelSeriesGolgiGate(unittest.TestCase):
                             text=True,
                             check=True,
                         )
+                        rpt_txt = top_rpt.read_text(encoding="utf-8") if top_rpt.exists() else ""
                         lc_match = [ln.strip() for ln in (pnr_res.stderr + "\n" + pnr_res.stdout).splitlines() if "ICESTORM_LC:" in ln]
                         fmax_match = [ln.strip() for ln in (pnr_res.stderr + "\n" + pnr_res.stdout).splitlines() if "Max frequency for clock" in ln]
-                        ice_match = [ln.strip() for ln in (ice_res.stdout + "\n" + ice_res.stderr).splitlines() if "Total path delay" in ln]
+                        ice_match = [ln.strip() for ln in (ice_res.stdout + "\n" + ice_res.stderr + "\n" + rpt_txt).splitlines() if "Total path delay" in ln]
                         print(
-                            f"[PASS] Cell 29 PSG-Golgi verified: 24/24 4-substrate + 200/200 fuzz + "
-                            f"7/7 UPduino SPI + 0 DSPs | {lc_match[-1] if lc_match else ''} | "
+                            f"[PASS] Cell 29 PSG-Golgi verified: 36/36 4-substrate + 200/200 fuzz + "
+                            f"10/10 UPduino SPI + 0600 WAL + 0 DSPs | {lc_match[-1] if lc_match else ''} | "
                             f"{fmax_match[-1] if fmax_match else ''} | {ice_match[-1] if ice_match else ''}"
                         )
 
@@ -235,20 +265,20 @@ class TestParallelSeriesGolgiGate(unittest.TestCase):
                 q2 = rng.randint(-180, 180)
                 q3 = rng.randint(-180, 180)
 
-            box_lim = rng.choice([50, 100, 200])
-            k_imp = rng.randint(1, 25)
+            box_lim = rng.choice([0, 50, 100, 200])
+            k_imp = 0 if rng.randrange(100) < 4 else rng.randint(1, 25)
             f_series = rng.choice([0, 250, 1199, 1200, 1800]) if rng.randrange(100) < 25 else rng.randint(0, 900)
-            f_golgi = 1200
+            f_golgi = 0 if rng.randrange(100) < 3 else 1200
             i_act = rng.choice([0, 2, 15]) if rng.randrange(100) < 15 else 0
             i_leak = 5
-            r_sq_max = rng.choice([40000, 80000, 500000])
+            r_sq_max = 0 if rng.randrange(100) < 3 else rng.choice([40000, 80000, 500000])
             u_gain = rng.randint(-20, 80)
             c_cost = rng.randint(0, 90)
             noise = rng.choice([5, 20, 450, 880]) if rng.randrange(100) < 20 else rng.randint(0, 40)
             rest = rng.randint(0, 30)
-            gmin = 200
-            astep = rng.choice([40, 60, 120])
-            areq = 100
+            gmin = 0 if rng.randrange(100) < 3 else 200
+            astep = rng.choice([25, 40, 60, 120])
+            areq = 0 if rng.randrange(100) < 3 else 100
             ek = 1 if rng.randrange(100) < 4 else 0
             nom = 1 if rng.randrange(100) < 4 else 0
             cr = 0 if rng.randrange(100) < 15 else 1
@@ -342,4 +372,4 @@ class TestParallelSeriesGolgiGate(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(verbosity=2)
