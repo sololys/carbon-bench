@@ -116,8 +116,9 @@ module tb_upduino_rawpacket_top;
             miso_rx[8*b +: 8] = dummy_rx;
         end
         #200; spi_cs_n = 1'b1;
-        if (gate_actuate_pin !== 1'b0 || miso_rx[23:16] !== 8'h00) begin
-            $display("FAIL: split-brain or unverified L01 clear! pin=%b miso=0x%08x", gate_actuate_pin, miso_rx);
+        if (gate_actuate_pin !== 1'b0 || miso_rx[23:16] !== 8'h00 || dut.core_verdict !== 8'h00 || led_r !== 1'b0) begin
+            $display("FAIL: split-brain or unverified L01 clear! pin=%b miso=0x%08x core=0x%02x",
+                     gate_actuate_pin, miso_rx, dut.core_verdict);
             $finish(1);
         end
 

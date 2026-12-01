@@ -97,12 +97,18 @@ module tb_upduino_iks_rfm_ifm_top;
         if (spi_err_pin !== 1'b1 || kill_crowbar_pin !== 1'b1 || optocoupler_open_pin !== 1'b0)
             $fatal(1, "SPI T3 CRC fail");
 
-        /* T3b: L01 recovery with fresh tick=3 clears CRC kill to HOLD */
+        /* T3a: Unprivileged valid-CRC frame MUST NOT clear spi_err_pin (frame_err stays sticky)! */
+        p = {16'd3, 16'hCAFE, 8'h00, 8'b0000_0000};
+        send_spi64(p, crc16_ccitt48(p), rx);
+        if (spi_err_pin !== 1'b1 || kill_crowbar_pin !== 1'b1)
+            $fatal(1, "SPI T3a unauthenticated frame cleared spi_err_pin!");
+
+        /* T3b: L01 recovery with fresh tick=3 clears CRC kill & spi_err_pin to HOLD */
         l01_key_clear_n_pin = 1'b0;
         p = {16'd3, 16'hCAFE, 8'h00, 8'b0001_0000};
         send_spi64(p, crc16_ccitt48(p), rx);
         l01_key_clear_n_pin = 1'b1;
-        if (kill_crowbar_pin !== 1'b0 || optocoupler_open_pin !== 1'b0) $fatal(1, "SPI T3b L01 fail");
+        if (kill_crowbar_pin !== 1'b0 || spi_err_pin !== 1'b0 || optocoupler_open_pin !== 1'b0) $fatal(1, "SPI T3b L01 fail");
 
         /* T4: Valid P=0 + P=1 re-opens (burning IFM 0x0003), then sub-cycle async_kill_n_pin cuts < 1 clk! */
         p = {16'd4, 16'hCAFE, 8'h02, 8'b1000_0010};

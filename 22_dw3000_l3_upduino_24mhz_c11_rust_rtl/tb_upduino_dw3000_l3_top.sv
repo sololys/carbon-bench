@@ -257,6 +257,25 @@ module tb_upduino_dw3000_l3_top;
         end
         $display("[PASS] SPI_T10: rst_n_pin & stale-epoch L01 replay blocked; fresh ep=7 restored HOLD");
 
+        // T11: Sub-cycle E-stop while l01_key_clear_n_pin is held LOW MUST still latch TRAP!
+        l01_key_clear_n_pin = 1'b0;
+        repeat (4) @(posedge sim_clk_24mhz);
+        @(negedge sim_clk_24mhz);
+        #4; async_kill_n_pin = 1'b0; #8; async_kill_n_pin = 1'b1;
+        repeat (4) @(posedge sim_clk_24mhz);
+        if (trap_latched_pin !== 1'b1 || kill_crowbar_pin !== 1'b1 || optocoupler_open_pin !== 1'b0) begin
+            $display("FAIL T11: sub-cycle E-stop swallowed when L01 key held low! trap=%b kill=%b",
+                     trap_latched_pin, kill_crowbar_pin);
+            $fatal(1);
+        end
+        spi_xfer176(build_frame(8'h07, 40'd9000, 40'd9000 + TURN + 40'd426, 48'd8, 8'hA5), miso_buf);
+        l01_key_clear_n_pin = 1'b1;
+        if (trap_latched_pin !== 1'b0 || kill_crowbar_pin !== 1'b0) begin
+            $display("FAIL T11b: ep=8 L01 clear after sub-cycle E-stop failed!");
+            $fatal(1);
+        end
+        $display("[PASS] SPI_T11: Sub-cycle E-stop under held L01 key latched TRAP until fresh ep=8");
+
         $display("[ALL_9_DW3000_SPI_TOP_TESTS_PASS]");
         $finish;
     end

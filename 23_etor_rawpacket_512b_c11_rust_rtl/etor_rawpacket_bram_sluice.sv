@@ -27,8 +27,9 @@ module etor_rawpacket_bram_sluice (
     input  wire [7:0]  pkt_wr_addr,
     input  wire [15:0] pkt_wr_data,
 
-    /* Audit trigger & physical Level 01 key-switch recovery */
+    /* Audit trigger, external copper/frame kill & physical Level 01 key-switch recovery */
     input  wire        audit_start,
+    input  wire        ext_kill_in,
     input  wire        l01_physical_reset,
 
     /* Outputs */
@@ -603,7 +604,7 @@ module etor_rawpacket_bram_sluice (
                 ST_FINAL: begin
                     fault_mask_out <= faults_final;
 
-                    if ((faults_final & 16'h0007) == 16'h0000) begin
+                    if (!ext_kill_in && (faults_final & 16'h0007) == 16'h0000) begin
                         chain_initialized <= 1'b1;
                         last_seq          <= cur_seq;
                         last_mono_lo      <= cur_mono_lo;
@@ -644,6 +645,15 @@ module etor_rawpacket_bram_sluice (
 
                 default: state <= ST_IDLE;
             endcase
+
+            /* Sever control state & latch inner KILL without 1,800-FF SHA datapath CE fanout */
+            if (ext_kill_in) begin
+                state            <= ST_IDLE;
+                busy             <= 1'b0;
+                audit_done       <= 1'b0;
+                verdict_out      <= PHASE_KILL;
+                kill_latched_out <= 1'b1;
+            end
         end
     end
 

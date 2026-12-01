@@ -73,9 +73,12 @@ module dw3000_l3_gate #(
     wire [39:0] csa_carry = (t_rx_ticks & inv_tx) | (t_rx_ticks & K_CSA) | (inv_tx & K_CSA);
     wire [39:0] d_ring    = csa_sum + {csa_carry[38:0], 1'b0};
 
-    // Single 40-bit 3:2 CSA serves both d_in_band and exact underflow-clamped telemetry (0 stacked subtractors!)
+    // Single 40-bit 3:2 CSA + parallel split 20+20 underflow check (eliminates 2nd 40-bit carry chain!)
     localparam logic [39:0] UNDERFLOW_LIM = 40'd0 - T_TURNAROUND_TICKS;
-    wire        underflow_fault  = (d_ring >= UNDERFLOW_LIM);
+    wire        uf_hi_gt         = (d_ring[39:20] >  UNDERFLOW_LIM[39:20]);
+    wire        uf_hi_eq         = (d_ring[39:20] == UNDERFLOW_LIM[39:20]);
+    wire        uf_lo_ge         = (d_ring[19:0]  >= UNDERFLOW_LIM[19:0]);
+    wire        underflow_fault  = uf_hi_gt || (uf_hi_eq && uf_lo_ge);
     wire [39:0] net_flight_ticks = underflow_fault ? 40'd0 : d_ring;
 
     wire d_upper_zero = (d_ring[39:14] == 26'd0);

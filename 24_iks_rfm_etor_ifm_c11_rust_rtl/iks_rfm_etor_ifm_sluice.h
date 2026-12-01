@@ -196,6 +196,9 @@ static inline irei_step_out_t irei_sluice_step(
     uint8_t actuate   = 0u;
 
     if (l01_reepoch != 0u) {
+        uint32_t l01_mix = st->wal_tag ^ IREI_L01_TOKEN_MAGIC ^
+                           (((uint32_t)st->commit_count << 16) | (uint32_t)in->tick_in);
+        st->wal_tag      = irei_rotl32_7(l01_mix) + (uint32_t)st->ifm_fuse_q;
         st->last_tick    = in->tick_in;
         st->kill_latched = 0u;
         st->trap_latched = 0u;

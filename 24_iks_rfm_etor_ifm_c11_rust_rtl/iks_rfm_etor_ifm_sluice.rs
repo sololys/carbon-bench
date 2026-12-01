@@ -204,6 +204,10 @@ impl IreiSluiceState {
         let mut witness: Option<IfmCommitWitness> = None;
 
         if l01_reepoch {
+            let l01_mix = self.wal_tag
+                ^ IREI_L01_TOKEN_MAGIC
+                ^ (((self.commit_count as u32) << 16) | (inp.tick_in as u32));
+            self.wal_tag = rotl32_7(l01_mix).wrapping_add(self.ifm_fuse_q as u32);
             self.last_tick = inp.tick_in;
             self.kill_latched = 0;
             self.trap_latched = 0;

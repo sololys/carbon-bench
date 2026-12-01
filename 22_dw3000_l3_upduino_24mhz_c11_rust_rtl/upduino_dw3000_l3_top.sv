@@ -76,11 +76,11 @@ module upduino_dw3000_l3_top #(
     end
     wire rst_n = por_rst_n && rst_pin_sync[1];
 
-    // 3. Synchronize physical Level 01 inputs
-    logic [1:0] key_clear_n_sync = 2'b11;
+    // 3. Synchronize physical Level 01 inputs (cold POR only so rst_n_pin never masks E-stop)
+    logic [1:0] key_clear_n_sync  = 2'b11;
     logic [1:0] async_kill_n_sync = 2'b11;
     always_ff @(posedge clk_24mhz) begin
-        if (!rst_n) begin
+        if (!por_rst_n) begin
             key_clear_n_sync  <= 2'b11;
             async_kill_n_sync <= 2'b11;
         end else begin
@@ -110,15 +110,16 @@ module upduino_dw3000_l3_top #(
     wire [47:0] last_epoch_w;
     wire [31:0] valid_frame_cnt_w;
 
-    // Sub-cycle E-stop FF (pure SB_DFFES; clears ONLY after u_l3_gate verifies fresh epoch -> HOLD 0x3C!)
+    // Sub-cycle E-stop FF (pure SB_DFFES; forces u_l3_gate into TRAP even if L01 key is held low,
+    // and hands off ONLY after trap_w is latched inside u_l3_gate & 2-FF release is clean!)
     logic subcycle_kill_q = 1'b0;
     always_ff @(posedge clk_24mhz or negedge async_kill_n_pin) begin
         if (!async_kill_n_pin)
             subcycle_kill_q <= 1'b1;
-        else if ((verdict_w == 8'h3C) && (!trap_w) && l01_hw_key_clear && async_kill_n_sync[1])
+        else if (trap_w && async_kill_n_sync[1])
             subcycle_kill_q <= 1'b0;
     end
-    wire gate_async_kill_n = async_kill_n_sync[1] && (!(subcycle_kill_q && (!l01_hw_key_clear)));
+    wire gate_async_kill_n = async_kill_n_sync[1] && (!subcycle_kill_q);
 
     dw3000_spi_rx_framer u_spi_framer (
         .clk_24mhz           (clk_24mhz),

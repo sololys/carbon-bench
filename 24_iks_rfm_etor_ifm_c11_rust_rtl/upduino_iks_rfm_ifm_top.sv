@@ -56,6 +56,16 @@ module upduino_iks_rfm_ifm_top #(
     end
     wire logic_rst_n = por_rst_n && rst_pin_sync[1];
 
+    /* Cold-POR 2-FF synchronizer on async_kill_n_pin (rst_n_pin never masks live E-stop!) */
+    logic [1:0] kill_sync = 2'b11;
+    always_ff @(posedge clk_24m) begin
+        if (!por_rst_n) begin
+            kill_sync <= 2'b11;
+        end else begin
+            kill_sync <= {kill_sync[0], async_kill_n_pin};
+        end
+    end
+
     /* 2-FF synchronizers on SPI lines & L01 physical key switch */
     logic [2:0] cs_sync, sck_sync;
     logic [1:0] mosi_sync, key_sync;
@@ -100,6 +110,10 @@ module upduino_iks_rfm_ifm_top #(
 
     wire crc_fb = crc_reg[15] ^ mosi_sync[1];
     wire [15:0] crc_next = {crc_reg[14:0], 1'b0} ^ (crc_fb ? 16'h1021 : 16'h0000);
+    wire rx_fresh_tick = (rx_shreg[63:48] > core_last_tick_w) ||
+                         ((core_last_tick_w == 16'hFFFF) && (rx_shreg[63:48] == 16'd1));
+    wire rx_l01_auth   = rx_shreg[20] && (!key_sync[1]) && rx_fresh_tick &&
+                         (!rx_shreg[22]) && (!rx_shreg[21]) && kill_sync[1];
 
     always_ff @(posedge clk_24m) begin
         if (!logic_rst_n) begin
@@ -128,10 +142,11 @@ module upduino_iks_rfm_ifm_top #(
             end else if (cs_rise) begin
                 if ((bit_cnt == 7'd64) && (crc_reg == 16'h0000)) begin
                     cmd_latched      <= rx_shreg[63:16];
-                    fresh_spi_tick_q <= (rx_shreg[63:48] > core_last_tick_w) ||
-                                        ((core_last_tick_w == 16'hFFFF) && (rx_shreg[63:48] == 16'd1));
+                    fresh_spi_tick_q <= rx_fresh_tick;
                     step_pulse       <= 1'b1;
-                    frame_err        <= 1'b0;
+                    if (rx_l01_auth) begin
+                        frame_err    <= 1'b0;
+                    end
                 end else begin
                     frame_err   <= 1'b1;
                 end
@@ -151,20 +166,18 @@ module upduino_iks_rfm_ifm_top #(
     wire        l01_stb_en   = cmd_latched[4] && (!key_sync[1]);
     wire [15:0] paid_heat_w  = {4'd0, cmd_latched[3:0]} << 11;
 
-    /* Sub-cycle copper E-stop latch + monotonic anti-replay guard */
+    /* Sub-cycle copper E-stop latch (pure SB_DFFES) + 2-FF synchronized hazard domain */
     logic estop_latched = 1'b0;
     wire  fresh_spi_tick = fresh_spi_tick_q;
-    wire  live_hazard    = (!async_kill_n_pin) || frame_err;
+    wire  sync_hazard    = (!kill_sync[1]) || frame_err;
     wire  l01_clear_ok   = step_pulse && l01_stb_en && fresh_spi_tick &&
-                           (!live_hazard) && (!raw_req_en) && (!ifm_clr_en);
-    wire  core_hazard    = live_hazard || (estop_latched && (!l01_clear_ok));
+                           (!sync_hazard) && (!raw_req_en) && (!ifm_clr_en);
+    wire  core_hazard    = sync_hazard || (estop_latched && (!l01_clear_ok));
     wire  core_step_en   = step_pulse || (core_hazard && (!kill_latched_w));
 
     always_ff @(posedge clk_24m or negedge async_kill_n_pin) begin
         if (!async_kill_n_pin) begin
             estop_latched <= 1'b1;
-        end else if (!por_rst_n) begin
-            estop_latched <= 1'b0;
         end else if (l01_clear_ok) begin
             estop_latched <= 1'b0;
         end

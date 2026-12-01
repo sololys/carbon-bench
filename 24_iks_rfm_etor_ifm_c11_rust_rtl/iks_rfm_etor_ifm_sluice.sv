@@ -85,20 +85,50 @@ module iks_rfm_etor_ifm_sluice (
     wire [31:0] rec_word  = {u_a, u_b};
     wire        mask_tamper = (m_ab != m_ab_q) || (m_ba != m_ba_q);
 
-    /* Monotonic IFM OR-fuse delta & balanced popcount tree */
-    wire [15:0] delta_ifm = cand_ifm_q & (~ifm_fuse_q);
-    wire [2:0]  p0 = {2'd0, delta_ifm[0]}  + {2'd0, delta_ifm[1]}  + {2'd0, delta_ifm[2]}  + {2'd0, delta_ifm[3]};
-    wire [2:0]  p1 = {2'd0, delta_ifm[4]}  + {2'd0, delta_ifm[5]}  + {2'd0, delta_ifm[6]}  + {2'd0, delta_ifm[7]};
-    wire [2:0]  p2 = {2'd0, delta_ifm[8]}  + {2'd0, delta_ifm[9]}  + {2'd0, delta_ifm[10]} + {2'd0, delta_ifm[11]};
-    wire [2:0]  p3 = {2'd0, delta_ifm[12]} + {2'd0, delta_ifm[13]} + {2'd0, delta_ifm[14]} + {2'd0, delta_ifm[15]};
-    wire [4:0]  delta_pop = ({2'd0, p0} + {2'd0, p1}) + ({2'd0, p2} + {2'd0, p3});
-    wire [19:0] pop20     = {15'd0, delta_pop};
-    wire [19:0] req_heat  = (pop20 << 11) + (pop20 << 9) + (pop20 << 8) +
-                            (pop20 << 5)  + (pop20 << 2) + (pop20 << 1);
+    /* Monotonic IFM OR-fuse delta, 1-LUT4 nibble popcount & 0-carry 17-entry Landauer LUT (n * 2854 <= 45664) */
+    function automatic [2:0] pop4(input [3:0] x);
+        case (x)
+            4'h0: pop4 = 3'd0;
+            4'h1, 4'h2, 4'h4, 4'h8: pop4 = 3'd1;
+            4'h3, 4'h5, 4'h6, 4'h9, 4'hA, 4'hC: pop4 = 3'd2;
+            4'h7, 4'hB, 4'hD, 4'hE: pop4 = 3'd3;
+            4'hF: pop4 = 3'd4;
+        endcase
+    endfunction
 
-    wire [15:0] fuse_next = ifm_fuse_q | delta_ifm;
-    wire [31:0] mix_in    = wal_tag ^ rfm_a ^ {rosetta_tag_q, fuse_next};
-    wire [31:0] wal_next  = {mix_in[24:0], mix_in[31:25]} + {16'd0, w_ext_id};
+    wire [15:0] delta_ifm = cand_ifm_q & (~ifm_fuse_q);
+    wire [3:0]  p01       = {1'b0, pop4(delta_ifm[3:0])}  + {1'b0, pop4(delta_ifm[7:4])};
+    wire [3:0]  p23       = {1'b0, pop4(delta_ifm[11:8])} + {1'b0, pop4(delta_ifm[15:12])};
+    wire [4:0]  delta_pop = {1'b0, p01} + {1'b0, p23};
+
+    logic [15:0] req_heat16;
+    always_comb begin
+        case (delta_pop)
+            5'd0:    req_heat16 = 16'd0;
+            5'd1:    req_heat16 = 16'd2854;
+            5'd2:    req_heat16 = 16'd5708;
+            5'd3:    req_heat16 = 16'd8562;
+            5'd4:    req_heat16 = 16'd11416;
+            5'd5:    req_heat16 = 16'd14270;
+            5'd6:    req_heat16 = 16'd17124;
+            5'd7:    req_heat16 = 16'd19978;
+            5'd8:    req_heat16 = 16'd22832;
+            5'd9:    req_heat16 = 16'd25686;
+            5'd10:   req_heat16 = 16'd28540;
+            5'd11:   req_heat16 = 16'd31394;
+            5'd12:   req_heat16 = 16'd34248;
+            5'd13:   req_heat16 = 16'd37102;
+            5'd14:   req_heat16 = 16'd39956;
+            5'd15:   req_heat16 = 16'd42810;
+            default: req_heat16 = 16'd45664;
+        endcase
+    end
+
+    wire [15:0] fuse_next    = ifm_fuse_q | delta_ifm;
+    wire [31:0] mix_open     = wal_tag ^ rfm_a ^ {rosetta_tag_q, fuse_next};
+    wire [31:0] mix_l01      = wal_tag ^ IREI_L01_MAGIC ^ {commit_count, tick_in};
+    wire [31:0] wal_open_nxt = {mix_open[24:0], mix_open[31:25]} + {16'd0, w_ext_id};
+    wire [31:0] wal_l01_nxt  = {mix_l01[24:0],  mix_l01[31:25]}  + {16'd0, ifm_fuse_q};
 
     /* Hard-kill & L01 re-epoch guards */
     wire l01_ok        = l01_reset_stb && (l01_token == IREI_L01_MAGIC);
@@ -143,6 +173,7 @@ module iks_rfm_etor_ifm_sluice (
                                 (trap_latched ? IREI_GATE_TRAP : IREI_GATE_HOLD);
         end else if (step_en) begin
             if (l01_reepoch) begin
+                wal_tag        <= wal_l01_nxt;
                 last_tick      <= tick_in;
                 kill_latched   <= 1'b0;
                 trap_latched   <= 1'b0;
@@ -185,13 +216,13 @@ module iks_rfm_etor_ifm_sluice (
                         trap_latched   <= 1'b1;
                         gate_state_out <= IREI_GATE_TRAP;
                         actuate_5v_out <= 1'b0;
-                    end else if ((w_ext_id == 16'd0) || ({4'd0, paid_heat_krj} < req_heat) || (commit_count == 16'hFFFF)) begin
+                    end else if ((w_ext_id == 16'd0) || (paid_heat_krj < req_heat16) || (commit_count == 16'hFFFF)) begin
                         gate_state_out <= IREI_GATE_HOLD;
                         actuate_5v_out <= 1'b0;
                     end else begin
                         ifm_fuse_q     <= fuse_next;
                         commit_count   <= commit_count + 16'd1;
-                        wal_tag        <= wal_next;
+                        wal_tag        <= wal_open_nxt;
                         gate_state_out <= IREI_GATE_OPEN;
                         actuate_5v_out <= 1'b1;
                     end

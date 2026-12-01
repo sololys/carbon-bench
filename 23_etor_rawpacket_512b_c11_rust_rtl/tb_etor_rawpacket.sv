@@ -32,6 +32,7 @@ module tb_etor_rawpacket;
         .pkt_wr_addr       (pkt_wr_addr),
         .pkt_wr_data       (pkt_wr_data),
         .audit_start       (audit_start),
+        .ext_kill_in       (1'b0),
         .l01_physical_reset(l01_physical_reset),
         .busy              (busy),
         .audit_done        (audit_done),
