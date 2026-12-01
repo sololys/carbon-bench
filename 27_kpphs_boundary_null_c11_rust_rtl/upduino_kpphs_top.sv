@@ -2,14 +2,16 @@
  * carbon-bench // Cell 27 — upduino_kpphs_top.sv
  * Physical UPduino v3.1 (Lattice iCE40UP5K-SG48) Top-Level @ 24.00 MHz
  *
- * 128-bit (16-Byte) SPI Mode 0 Capsule + CRC-16-CCITT:
- *   [127:96] n       (32b monotonic cycle coordinate)
- *   [95:64]  n_star  (32b temporal validity horizon)
- *   [63:52]  phi0    (12b signed feature component, sign-extended to 16b)
- *   [51:40]  phi1    (12b signed feature component, sign-extended to 16b)
- *   [39:24]  n_h16   (16b signed interior barrier numerator, sign-extended to 32b)
- *   [23:16]  flags   {commit_req, ext_wit_ok, self_wit, inv_bad, comm_zero, l01_stb, shift_b1, shift_b0}
- *   [15:0]   crc16   (CRC-16-CCITT poly=0x1021, init=0xFFFF, residue==0x0000)
+ * 192-bit (24-Byte) Zero-Free-Witness SPI Mode 0 Capsule + CRC-16-CCITT:
+ *   [191:160] n         (32b monotonic cycle coordinate)
+ *   [159:128] n_star    (32b temporal validity horizon)
+ *   [127:112] phi0      (16b signed feature component)
+ *   [111:96]  phi1      (16b signed feature component)
+ *   [95:80]   n_h16     (16b signed interior barrier numerator -> sign-ext 32b)
+ *   [79:64]   wit_tag   (16b explicit external witness ID; 0 => unwitnessed)
+ *   [63:32]   l01_token (32b explicit L01 token; gated by physical l01_key_clear_n_pin)
+ *   [31:16]   ctrl16    {inv_defect[3:0], comm_norm[3:0], commit_req, ext_wit_ok, l01_stb, 2'b00, shift[2:0]}
+ *   [15:0]    crc16     (CRC-16-CCITT poly=0x1021, init=0xFFFF, residue==0x0000)
  * ============================================================================ */
 
 `timescale 1ns / 1ps
@@ -78,16 +80,23 @@ module upduino_kpphs_top #(
     wire logic_rst_n = por_rst_n && rst_pin_sync[1];
     wire l01_hw_key  = !key_sync[1];
 
-    /* Sub-cycle copper E-stop FF (pure SB_DFFES; clears ONLY after core latches kill & 2-FF clean) */
-    wire  core_kill_l;
-    logic subcycle_kill_q = 1'b0;
+    /* Sub-cycle E-stop glitch catcher -> dedicated 2-FF synchronizer before sync fanout */
+    wire        core_kill_l;
+    logic       kill_catch_async_q = 1'b0;
+    logic [1:0] kill_catch_sync    = 2'b00;
     always_ff @(posedge clk_24m or negedge async_kill_n_pin) begin
         if (!async_kill_n_pin)
-            subcycle_kill_q <= 1'b1;
-        else if (core_kill_l && kill_sync[1])
-            subcycle_kill_q <= 1'b0;
+            kill_catch_async_q <= 1'b1;
+        else if (core_kill_l && kill_sync[1] && kill_catch_sync[1])
+            kill_catch_async_q <= 1'b0;
     end
-    wire sync_copper_kill = (!kill_sync[1]) || subcycle_kill_q;
+    always_ff @(posedge clk_24m) begin
+        if (!por_rst_n)
+            kill_catch_sync <= 2'b00;
+        else
+            kill_catch_sync <= {kill_catch_sync[0], kill_catch_async_q};
+    end
+    wire sync_copper_kill = (!kill_sync[1]) || kill_catch_sync[1];
 
     /* 2-FF SPI Mode 0 synchronizers */
     logic [2:0] cs_sync, sck_sync;
@@ -110,14 +119,14 @@ module upduino_kpphs_top #(
     wire sck_rise  = cs_active && (sck_sync[2:1] == 2'b01);
     wire sck_fall  = cs_active && (sck_sync[2:1] == 2'b10);
 
-    logic [111:0] rx_payload;
+    logic [175:0] rx_payload;
     logic [63:0]  tx_shreg;
     logic [7:0]   bit_cnt;
     logic [15:0]  crc_reg;
     logic         frame_err;
     logic         eval_start_q;
     logic         core_ext_kill_q;
-    logic [111:0] cmd_latched;
+    logic [175:0] cmd_latched;
 
     wire               core_busy, core_done, core_commit, core_trap_l, core_null_dom;
     wire        [7:0]  core_gate, core_rsn;
@@ -132,14 +141,14 @@ module upduino_kpphs_top #(
 
     always_ff @(posedge clk_24m) begin
         if (!por_rst_n) begin
-            rx_payload      <= 112'd0;
+            rx_payload      <= 176'd0;
             tx_shreg        <= 64'd0;
             bit_cnt         <= 8'd0;
             crc_reg         <= 16'hFFFF;
             frame_err       <= 1'b0;
             eval_start_q    <= 1'b0;
             core_ext_kill_q <= 1'b0;
-            cmd_latched     <= 112'd0;
+            cmd_latched     <= 176'd0;
         end else begin
             eval_start_q    <= 1'b0;
             core_ext_kill_q <= sync_copper_kill;
@@ -153,21 +162,21 @@ module upduino_kpphs_top #(
                 crc_reg  <= 16'hFFFF;
                 tx_shreg <= core_parity;
             end else if (sck_rise) begin
-                if (bit_cnt < 8'd112) begin
-                    rx_payload <= {rx_payload[110:0], mosi_sync[1]};
+                if (bit_cnt < 8'd176) begin
+                    rx_payload <= {rx_payload[174:0], mosi_sync[1]};
                 end
-                if (bit_cnt < 8'd128) begin
+                if (bit_cnt < 8'd192) begin
                     crc_reg <= crc_next;
                 end
-                if (bit_cnt < 8'd130) begin
+                if (bit_cnt < 8'd194) begin
                     bit_cnt <= bit_cnt + 8'd1;
                 end
             end else if (sck_fall) begin
                 tx_shreg <= {tx_shreg[62:0], 1'b0};
             end else if (cs_rise) begin
-                if (bit_cnt == 8'd0 || bit_cnt == 8'd64) begin
-                    /* Telemetry poll */
-                end else if ((bit_cnt == 8'd128) && (crc_reg == 16'h0000) && (!core_busy) && (!sync_copper_kill)) begin
+                if (bit_cnt == 8'd0) begin
+                    /* Zero-clock CS bounce only; any partial clocked frame cuts to KILL */
+                end else if ((bit_cnt == 8'd192) && (crc_reg == 16'h0000) && (!core_busy) && (!sync_copper_kill)) begin
                     cmd_latched  <= rx_payload;
                     eval_start_q <= 1'b1;
                 end else begin
@@ -180,18 +189,19 @@ module upduino_kpphs_top #(
 
     assign spi_miso = cs_active ? tx_shreg[63] : 1'b0;
 
-    wire [31:0] u_n         = cmd_latched[111:80];
-    wire [31:0] u_n_star    = cmd_latched[79:48];
-    wire signed [15:0] u_p0 = {{4{cmd_latched[47]}}, cmd_latched[47:36]};
-    wire signed [15:0] u_p1 = {{4{cmd_latched[35]}}, cmd_latched[35:24]};
-    wire signed [31:0] u_nh = {{16{cmd_latched[23]}}, cmd_latched[23:8]};
-    wire        f_commit    = cmd_latched[7];
-    wire        f_ext_wit   = cmd_latched[6];
-    wire        f_self_wit  = cmd_latched[5];
-    wire        f_inv_bad   = cmd_latched[4];
-    wire        f_comm_zero = cmd_latched[3];
-    wire        f_l01_stb   = cmd_latched[2] && l01_hw_key;
-    wire [7:0]  u_shift     = {6'd0, cmd_latched[1:0]} + 8'd1;
+    wire [31:0]        u_n       = cmd_latched[175:144];
+    wire [31:0]        u_n_star  = cmd_latched[143:112];
+    wire signed [15:0] u_p0      = cmd_latched[111:96];
+    wire signed [15:0] u_p1      = cmd_latched[95:80];
+    wire signed [31:0] u_nh      = {{16{cmd_latched[79]}}, cmd_latched[79:64]};
+    wire [15:0]        u_wit_tag = cmd_latched[63:48];
+    wire [31:0]        u_l01_tok = cmd_latched[47:16];
+    wire [15:0]        u_inv_def = {12'd0, cmd_latched[15:12]};
+    wire [15:0]        u_comm_nm = {12'd0, cmd_latched[11:8]};
+    wire               f_commit  = cmd_latched[7];
+    wire               f_ext_wit = cmd_latched[6];
+    wire               f_l01_stb = cmd_latched[5];
+    wire [7:0]         u_shift   = {5'd0, cmd_latched[2:0]};
 
     kpphs_boundary_null_sluice u_sluice (
         .clk             (clk_24m),
@@ -206,9 +216,9 @@ module upduino_kpphs_top #(
         .commit_req      (f_commit),
         .ext_wit_ok      (f_ext_wit),
         .cand_tag        (16'h0101),
-        .wit_tag         (f_self_wit ? 16'h0101 : (f_ext_wit ? 16'h0909 : 16'h0000)),
-        .inv_defect      (f_inv_bad ? 16'd1 : 16'd0),
-        .comm_norm       (f_comm_zero ? 16'd0 : 16'd10),
+        .wit_tag         (u_wit_tag),
+        .inv_defect      (u_inv_def),
+        .comm_norm       (u_comm_nm),
         .n               (u_n),
         .n_star          (u_n_star),
         .n_h             (u_nh),
@@ -219,7 +229,7 @@ module upduino_kpphs_top #(
         .n_alpha         (16'd1),
         .d_alpha         (16'd100),
         .l01_reset_stb   (f_l01_stb),
-        .l01_token       (f_l01_stb ? 32'h5249_534F : 32'd0),
+        .l01_token       (l01_hw_key ? u_l01_tok : 32'd0),
         .busy            (core_busy),
         .eval_done       (core_done),
         .gate_out        (core_gate),
@@ -256,7 +266,7 @@ module upduino_kpphs_top #(
         end
     end
 
-    wire kill_any  = core_kill_l || frame_err || sync_copper_kill || (!async_kill_n_pin);
+    wire kill_any  = core_kill_l || frame_err || sync_copper_kill || kill_catch_async_q || (!async_kill_n_pin);
     wire safe_open = core_commit && lease_alive_q && (!kill_any) && (!core_trap_l);
     wire trap_only = core_trap_l && (!kill_any);
     wire hold_only = (!safe_open) && (!kill_any) && (!trap_only);

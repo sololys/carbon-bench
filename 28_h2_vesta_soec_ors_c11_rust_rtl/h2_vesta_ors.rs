@@ -30,6 +30,7 @@ pub const H2V_RSN_KILL_CHAN_BOUND: u8    = 0x35;
 pub const H2V_RSN_KILL_DRIFT_TAU2: u8    = 0x36;
 pub const H2V_RSN_KILL_SELF_WITNESS: u8  = 0x37;
 pub const H2V_RSN_KILL_BAD_PARAM: u8     = 0x38;
+pub const H2V_RSN_KILL_BAD_L01: u8       = 0x39;
 
 #[derive(Clone, Copy, Debug)]
 pub struct H2vFrame {
@@ -61,7 +62,6 @@ pub struct H2vState {
     pub has_prev: bool,
     pub last_n: u32,
     pub epoch_started: bool,
-    pub reepoch_armed: bool,
     pub kill_latched: bool,
     pub trap_latched: bool,
     pub commit_count: u16,
@@ -91,7 +91,6 @@ impl H2vState {
             has_prev: false,
             last_n: 0,
             epoch_started: false,
-            reepoch_armed: false,
             kill_latched: false,
             trap_latched: false,
             commit_count: 0,
@@ -183,17 +182,12 @@ pub fn h2v_ors_step(st: &mut H2vState, f: &H2vFrame) -> H2vOut {
         return make_out(st, H2V_GATE_KILL, H2V_RSN_KILL_EXT_ESTOP, false, 0, 0, 0, 0);
     }
 
-    let l01_valid = (f.l01_reset_stb != 0) && (f.l01_token == H2V_L01_MAGIC);
-    if l01_valid {
-        let mut clock_ok = false;
-        if !st.epoch_started || f.n > st.last_n {
-            clock_ok = true;
-            st.reepoch_armed = f.n == 0xFFFF_FFFF;
-        } else if st.last_n == 0xFFFF_FFFF && st.reepoch_armed && f.n == 0 {
-            clock_ok = true;
-            st.reepoch_armed = false;
-        }
-        if clock_ok {
+    if f.l01_reset_stb != 0 {
+        let l01_ok = (f.l01_token == H2V_L01_MAGIC)
+            && (!st.epoch_started || f.n > st.last_n)
+            && (f.n <= f.n_star)
+            && (f.n_h > 0);
+        if l01_ok {
             st.kill_latched = false;
             st.trap_latched = false;
             st.z_prev = [0; 9];
@@ -203,6 +197,9 @@ pub fn h2v_ors_step(st: &mut H2vState, f: &H2vFrame) -> H2vOut {
             st.wal_tag = wal_advance(st.wal_tag, f.n, H2V_GATE_HOLD, H2V_RSN_L01_RECOVERED, 0, 0, 0, 0, true);
             return make_out(st, H2V_GATE_HOLD, H2V_RSN_L01_RECOVERED, false, 0, 0, 0, 0);
         }
+        st.kill_latched = true;
+        st.wal_tag = wal_advance(st.wal_tag, f.n, H2V_GATE_KILL, H2V_RSN_KILL_BAD_L01, 0, 0, 0, 0, false);
+        return make_out(st, H2V_GATE_KILL, H2V_RSN_KILL_BAD_L01, false, 0, 0, 0, 0);
     }
 
     if st.kill_latched {
@@ -242,7 +239,6 @@ pub fn h2v_ors_step(st: &mut H2vState, f: &H2vFrame) -> H2vOut {
 
     st.last_n = f.n;
     st.epoch_started = true;
-    st.reepoch_armed = false;
 
     if st.trap_latched {
         st.wal_tag = wal_advance(st.wal_tag, f.n, H2V_GATE_TRAP, H2V_RSN_TRAP_LATCHED, 0, 0, 0, 0, false);
@@ -303,10 +299,10 @@ pub fn h2v_ors_step(st: &mut H2vState, f: &H2vFrame) -> H2vOut {
         (H2V_GATE_HOLD, H2V_RSN_HOLD_DRIFT_BAND, false)
     } else if f.q_thermal < f.tau_soec {
         (H2V_GATE_HOLD, H2V_RSN_HOLD_THERMAL_WAIT, false)
-    } else if f.commit_req == 0 || f.ext_wit_ok == 0 || f.wit_tag == 0 {
+    } else if f.commit_req == 0 || f.ext_wit_ok == 0 || f.wit_tag == 0 || st.commit_count == 0xFFFF {
         (H2V_GATE_HOLD, H2V_RSN_HOLD_NO_WITNESS, false)
     } else {
-        st.commit_count = st.commit_count.wrapping_add(1);
+        st.commit_count += 1;
         (H2V_GATE_OPEN, H2V_RSN_OPEN_ELECTROLYSIS, true)
     };
 

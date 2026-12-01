@@ -346,5 +346,68 @@ endmodule
         self.assertEqual(c_out, rtl_out)
 
 
+    def test_02_sluse_revisor_invariants(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            t = Path(td)
+            c_src = t / "rev28.c"
+            c_bin = t / "rev28"
+            c_src.write_text("""#include <assert.h>
+#include "h2_vesta_ors.h"
+int main(void) {
+    h2v_state_t st; h2v_state_init(&st);
+    h2v_frame_t f = {{3,3,3,3,3,3,3,3,3},0,1,1,0x0101u,0x0909u,10u,100u,50,800u,750u,81,81,81,1u,100u,1000u,1u,1u,0xDEADBEEFu};
+    h2v_out_t o = h2v_ors_step(&st, &f);
+    assert(o.gate == H2V_GATE_KILL && o.kill_latched == 1u && o.u_h2_active == 0u);
+    h2v_state_init(&st);
+    f.l01_token = H2V_L01_MAGIC; f.n = 0xFFFFFFFFu; f.n_star = 5u;
+    o = h2v_ors_step(&st, &f);
+    assert(o.gate == H2V_GATE_KILL && o.kill_latched == 1u);
+    return 0;
+}
+""")
+            subprocess.run(
+                ["gcc", "-std=c11", "-O1", "-fsanitize=undefined,address", "-Werror", "-I", str(HERE), str(c_src), "-o", str(c_bin)],
+                check=True,
+            )
+            subprocess.run([str(c_bin)], check=True)
+
+            sv_src = t / "tb_rev28.sv"
+            vvp = t / "tb_rev28.vvp"
+            sv_src.write_text("""`timescale 1ns/1ps
+module tb_rev28;
+    reg clk=0; always #10 clk=~clk;
+    reg rst_n=0, es=0, ek=0;
+    wire busy, done, uact, kl, tl;
+    wire [7:0] gate, rsn;
+    wire [15:0] ccnt;
+    wire signed [15:0] kg00, kg01, kg11;
+    wire [34:0] nd;
+    wire [31:0] wal;
+    wire [63:0] par;
+    h2_vesta_ors_sluice dut(
+        .clk(clk),.rst_n(rst_n),.logic_rst_n(rst_n),.eval_start(es),.ext_kill_in(ek),.frame_ext_kill(1'b0),
+        .z0(8'sd3),.z1(8'sd3),.z2(8'sd3),.z3(8'sd3),.z4(8'sd3),.z5(8'sd3),.z6(8'sd3),.z7(8'sd3),.z8(8'sd3),
+        .commit_req(1'b1),.ext_wit_ok(1'b1),.cand_tag(16'h0101),.wit_tag(16'h0909),
+        .n(32'd1),.n_star(32'd100),.n_h(32'sd50),.q_thermal(16'd800),.tau_soec(16'd750),
+        .kref00(16'sd81),.kref01(16'sd81),.kref11(16'sd81),.d_ref(16'd1),
+        .n_tau1(32'd100),.n_tau2(32'd1000),.d_tau(16'd1),.l01_reset_stb(1'b0),.l01_token(32'd0),
+        .busy(busy),.eval_done(done),.gate_out(gate),.reason_out(rsn),.u_h2_active_out(uact),
+        .kill_latched_out(kl),.trap_latched_out(tl),.commit_count_out(ccnt),
+        .kg00_out(kg00),.kg01_out(kg01),.kg11_out(kg11),.n_drift_out(nd),.wal_tag_out(wal),.parity_word_out(par)
+    );
+    initial begin
+        repeat(3) @(posedge clk); rst_n<=1'b1; repeat(2) @(posedge clk);
+        es<=1'b1; @(posedge clk); es<=1'b0;
+        wait(dut.st_q == 4'd13);
+        ek<=1'b1; @(posedge clk); ek<=1'b0; @(posedge clk);
+        if (gate!==8'h00 || kl!==1'b1 || ccnt!==16'd0 || dut.has_prev_q!==1'b0 || par[63:56]!==8'h00) $fatal(1);
+        $finish;
+    end
+endmodule
+""")
+            subprocess.run(["iverilog", "-g2012", "-o", str(vvp), str(HERE / "h2_vesta_ors_sluice.sv"), str(sv_src)], check=True)
+            subprocess.run(["vvp", "-N", str(vvp)], check=True)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

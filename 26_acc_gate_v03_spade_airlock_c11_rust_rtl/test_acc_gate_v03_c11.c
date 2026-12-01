@@ -170,7 +170,7 @@ int main(void) {
     /* V10: Nominal frame blocked by sticky trap_latched -> TRAP 0x5A */
     vecs[9].n = 113u;
 
-    /* V11: Bad L01 token rejected -> stays TRAP 0x5A */
+    /* V11: Forged L01 token (0xDEADBEEF) escalates TRAP -> sticky KILL 0x00 */
     vecs[10].n = 114u;
     vecs[10].l01_reset_stb = 1u;
     vecs[10].l01_token = UINT32_C(0xDEADBEEF);
@@ -228,7 +228,7 @@ int main(void) {
     vecs[22].n  = UINT32_C(0xFFFFFFFF);
     vecs[22].n0 = UINT32_C(0xFFFFFFF0);
 
-    /* V24: Authenticated L01 re-epoch at 0xFFFFFFFF -> n=1, HOLD 0x3C */
+    /* V24: Backwards L01 wrap attempt (n=1 <= 0xFFFFFFFF) strictly rejected -> KILL 0x00 */
     vecs[23].n  = 1u;
     vecs[23].n0 = 1u;
     vecs[23].l01_reset_stb = 1u;

@@ -30,6 +30,7 @@ pub const ACC_RSN_DEFAULT_HOLD: u8       = 0x1F;
 pub const ACC_RSN_EXT_ESTOP: u8          = 0x20;
 pub const ACC_RSN_LATCHED_KILL: u8       = 0x21;
 pub const ACC_RSN_LATCHED_TRAP: u8       = 0x22;
+pub const ACC_RSN_BAD_L01: u8            = 0x23;
 
 pub const ACC_L01_TOKEN_MAGIC: u32 = 0x5249_534F;
 pub const ACC_WAL_GENESIS_TAG: u32 = 0x811C_9DC5;
@@ -172,22 +173,25 @@ impl AccSluice {
         let id_ok = inp.id_chain_valid != 0;
         let self_wit = (inp.cand_tag != 0) && (inp.wit_tag == inp.cand_tag);
         let l01_ok = (inp.l01_reset_stb != 0) && (inp.l01_token == ACC_L01_TOKEN_MAGIC);
-        let l01_t_ok = (inp.n > self.last_n) || ((self.last_n == 0xFFFF_FFFF) && (inp.n == 1));
-        let l01_reep = l01_ok
-            && id_ok
-            && (!self_wit)
-            && (inp.n >= inp.n0)
-            && l01_t_ok
-            && ((self.kill_latched != 0) || (self.trap_latched != 0) || (self.last_n == 0xFFFF_FFFF));
+        let l01_t_ok = inp.n > self.last_n;
+        let l01_reep = l01_ok && id_ok && (!self_wit) && (inp.n >= inp.n0) && l01_t_ok;
 
-        if l01_reep {
-            self.last_n = inp.n;
-            self.kill_latched = 0;
-            self.trap_latched = 0;
-            gate = ACC_STATE_HOLD;
-            q_n = ACC_STATE_HOLD;
-            reason = ACC_RSN_L01_RECOVERED;
-            self.wal_tag = wal_mix(self.wal_tag, inp.n, ACC_L01_TOKEN_MAGIC, gate, reason);
+        if inp.l01_reset_stb != 0 {
+            if l01_reep {
+                self.last_n = inp.n;
+                self.kill_latched = 0;
+                self.trap_latched = 0;
+                gate = ACC_STATE_HOLD;
+                q_n = ACC_STATE_HOLD;
+                reason = ACC_RSN_L01_RECOVERED;
+                self.wal_tag = wal_mix(self.wal_tag, inp.n, ACC_L01_TOKEN_MAGIC, gate, reason);
+            } else {
+                self.kill_latched = 1;
+                gate = ACC_STATE_KILL;
+                q_n = ACC_STATE_KILL;
+                reason = ACC_RSN_BAD_L01;
+                self.wal_tag = wal_mix(self.wal_tag, inp.n, 0, gate, reason);
+            }
         } else {
             let bad_clk = (inp.n == 0) || (inp.n <= self.last_n) || (inp.n < inp.n0);
             if id_ok && !bad_clk {

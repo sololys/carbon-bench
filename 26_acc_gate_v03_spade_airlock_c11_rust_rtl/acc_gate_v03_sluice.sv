@@ -102,6 +102,7 @@ module acc_gate_v03_sluice (
     localparam logic [7:0]  ACC_RSN_EXT_ESTOP          = 8'h20;
     localparam logic [7:0]  ACC_RSN_LATCHED_KILL       = 8'h21;
     localparam logic [7:0]  ACC_RSN_LATCHED_TRAP       = 8'h22;
+    localparam logic [7:0]  ACC_RSN_BAD_L01            = 8'h23;
 
     localparam logic [31:0] ACC_L01_MAGIC   = 32'h5249_534F;
     localparam logic [31:0] ACC_WAL_GENESIS = 32'h811C_9DC5;
@@ -175,9 +176,8 @@ module acc_gate_v03_sluice (
 
     wire self_wit  = (r_cand != 16'd0) && (r_wit == r_cand);
     wire l01_ok    = r_l01_stb && (r_l01_tok == ACC_L01_MAGIC);
-    wire l01_t_ok  = n_gt_last_q || ((last_n_out == 32'hFFFF_FFFF) && (r_n == 32'd1));
-    wire l01_reep  = l01_ok && r_id_ok && (!self_wit) && n_ge_n0_q && l01_t_ok &&
-                     (kill_latched_out || trap_latched_out || (last_n_out == 32'hFFFF_FFFF));
+    wire l01_t_ok  = n_gt_last_q;
+    wire l01_reep  = l01_ok && r_id_ok && (!self_wit) && n_ge_n0_q && l01_t_ok;
     wire bad_clk   = (r_n == 32'd0) || (!n_gt_last_q) || (!n_ge_n0_q);
 
     wire bounds_ok = (r_dden != 16'd0) && (r_gden != 16'd0) &&
@@ -206,14 +206,23 @@ module acc_gate_v03_sluice (
         d_wal_en  = 1'b0;
         d_tag_sel = 32'd0;
 
-        if (l01_reep) begin
-            d_kill_l  = 1'b0;
-            d_trap_l  = 1'b0;
-            d_gate    = ACC_STATE_HOLD;
-            d_qn      = ACC_STATE_HOLD;
-            d_rsn     = ACC_RSN_L01_RECOVERED;
-            d_wal_en  = 1'b1;
-            d_tag_sel = ACC_L01_MAGIC;
+        if (r_l01_stb) begin
+            if (l01_reep) begin
+                d_kill_l  = 1'b0;
+                d_trap_l  = 1'b0;
+                d_gate    = ACC_STATE_HOLD;
+                d_qn      = ACC_STATE_HOLD;
+                d_rsn     = ACC_RSN_L01_RECOVERED;
+                d_wal_en  = 1'b1;
+                d_tag_sel = ACC_L01_MAGIC;
+            end else begin
+                d_kill_l  = 1'b1;
+                d_gate    = ACC_STATE_KILL;
+                d_qn      = ACC_STATE_KILL;
+                d_rsn     = ACC_RSN_BAD_L01;
+                d_wal_en  = 1'b1;
+                d_tag_sel = 32'd0;
+            end
         end else if (!r_id_ok) begin
             d_kill_l  = 1'b1;
             d_gate    = ACC_STATE_KILL;
@@ -328,7 +337,7 @@ module acc_gate_v03_sluice (
     wire [7:0]  p_flags = {5'd0, w_commit_q, w_trap_l_q, w_kill_l_q} ^ w_l1_q[15:8];
     wire [63:0] p_word  = {w_gate_q, w_qn_q, w_rsn_q, p_flags, (wal_fin ^ {16'd0, w_l1_q})};
 
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             state            <= ST_IDLE;
             mul_idx          <= 4'd0;
@@ -378,6 +387,17 @@ module acc_gate_v03_sluice (
             commit_out <= 1'b0;
             gate_out   <= kill_latched_out ? ACC_STATE_KILL :
                           (trap_latched_out ? ACC_STATE_TRAP : ACC_STATE_HOLD);
+        end else if (ext_kill_in) begin
+            state            <= ST_IDLE;
+            busy             <= 1'b0;
+            eval_done        <= 1'b0;
+            commit_out       <= 1'b0;
+            gate_out         <= ACC_STATE_KILL;
+            q_n_out          <= ACC_STATE_KILL;
+            reason_out       <= ACC_RSN_EXT_ESTOP;
+            kill_latched_out <= 1'b1;
+            profile_l1_out   <= 16'd0;
+            parity_word_out  <= {ACC_STATE_KILL, ACC_STATE_KILL, ACC_RSN_EXT_ESTOP, {6'd0, trap_latched_out, 1'b1}, wal_tag_out};
         end else begin
             eval_done <= 1'b0;
 
@@ -492,7 +512,7 @@ module acc_gate_v03_sluice (
                     w_sbar_q     <= d_sbar;
                     w_l1_q       <= d_l1;
                     w_wal_en_q   <= d_wal_en;
-                    w_upd_n_q    <= l01_reep || (r_id_ok && (!bad_clk));
+                    w_upd_n_q    <= r_l01_stb ? l01_reep : (r_id_ok && (!bad_clk));
                     w_rot_base_q <= wal_rot;
                     state        <= ST_WAL;
                 end
@@ -519,16 +539,6 @@ module acc_gate_v03_sluice (
 
                 default: state <= ST_IDLE;
             endcase
-
-            if (ext_kill_in) begin
-                state            <= ST_IDLE;
-                busy             <= 1'b0;
-                eval_done        <= 1'b0;
-                commit_out       <= 1'b0;
-                gate_out         <= ACC_STATE_KILL;
-                reason_out       <= ACC_RSN_EXT_ESTOP;
-                kill_latched_out <= 1'b1;
-            end
         end
     end
 

@@ -97,7 +97,6 @@ module h2_vesta_ors_sluice (
     logic               has_prev_q;
     logic        [31:0] last_n_q;
     logic               epoch_started_q;
-    logic               reepoch_armed_q;
     logic               kill_latched_q;
     logic               trap_latched_q;
     logic        [15:0] commit_count_q;
@@ -118,7 +117,7 @@ module h2_vesta_ors_sluice (
     logic signed [31:0] r_n_h;
 
     /* Registered ST_PRE_CMP flags */
-    logic c_l01_ok, c_n_gt_last, c_replay, c_horizon;
+    logic c_l01_tok, c_n_gt_last, c_replay, c_horizon, c_ccnt_full;
     logic c_bad_param, c_env_h, c_chan_oob, c_self_wit, c_decoup;
 
     /* Sequential 9-channel Gram working registers */
@@ -150,10 +149,9 @@ module h2_vesta_ors_sluice (
     wire lhs_eq_r1_hi = (acc_lhs[51:26] == acc_rhs1[51:26]);
     wire lhs_ge_r1_lo = (acc_lhs[25:0]  >= acc_rhs1[25:0]);
 
-    wire l01_tok_ok = r_l01_stb && (r_l01_tok == 32'h5249_534F);
+    wire l01_tok_ok = (r_l01_tok == 32'h5249_534F);
     wire n_gt_last  = (!epoch_started_q) || (r_n > last_n_q);
-    wire reep_zero  = (last_n_q == 32'hFFFF_FFFF) && reepoch_armed_q && (r_n == 32'd0);
-    wire l01_clk_ok = n_gt_last || reep_zero;
+    wire l01_all_ok = c_l01_tok && c_n_gt_last && (!c_horizon) && (!c_env_h);
 
     wire [7:0] abs_z6_w = rz6[7] ? (-rz6) : rz6;
 
@@ -205,7 +203,6 @@ module h2_vesta_ors_sluice (
             has_prev_q      <= 1'b0;
             last_n_q        <= 32'd0;
             epoch_started_q <= 1'b0;
-            reepoch_armed_q <= 1'b0;
             kill_latched_q  <= 1'b0;
             trap_latched_q  <= 1'b0;
             commit_count_q  <= 16'd0;
@@ -225,7 +222,7 @@ module h2_vesta_ors_sluice (
             r_kref00 <= 16'sd0; r_kref01 <= 16'sd0; r_kref11 <= 16'sd0;
             r_n <= 32'd0; r_n_star <= 32'd0; r_n_tau1 <= 32'd1; r_n_tau2 <= 32'd2; r_l01_tok <= 32'd0;
             r_n_h <= 32'sd0;
-            c_l01_ok <= 1'b0; c_n_gt_last <= 1'b0; c_replay <= 1'b0; c_horizon <= 1'b0;
+            c_l01_tok <= 1'b0; c_n_gt_last <= 1'b0; c_replay <= 1'b0; c_horizon <= 1'b0; c_ccnt_full <= 1'b0;
             c_bad_param <= 1'b0; c_env_h <= 1'b0; c_chan_oob <= 1'b0; c_self_wit <= 1'b0; c_decoup <= 1'b0;
             cur_a_s <= 8'sd0; cur_b_s <= 8'sd0;
             b_a <= 6'd0; b_b <= 6'd0; sh_a <= 14'd0; sh_b <= 14'd0; neg_ab <= 1'b0;
@@ -240,6 +237,13 @@ module h2_vesta_ors_sluice (
             sh_nd <= 52'd0; sh_nt1 <= 52'd0; sh_nt2 <= 52'd0;
             acc_lhs <= 52'd0; acc_rhs1 <= 52'd0; acc_rhs2 <= 52'd0;
             ge_tau2_q <= 1'b0; ge_tau1_q <= 1'b0; th_low_q <= 1'b0;
+        end else if (ext_kill_in) begin
+            eval_done_q    <= 1'b0;
+            st_q           <= ST_IDLE;
+            kill_latched_q <= 1'b1;
+            gate_q         <= 8'h00;
+            reason_q       <= 8'h31;
+            u_act_q        <= 1'b0;
         end else begin
             eval_done_q <= 1'b0;
 
@@ -278,10 +282,11 @@ module h2_vesta_ors_sluice (
                 end
 
                 ST_PRE_CMP: begin
-                    c_l01_ok    <= l01_tok_ok && l01_clk_ok;
+                    c_l01_tok   <= l01_tok_ok;
                     c_n_gt_last <= n_gt_last;
                     c_replay    <= epoch_started_q && (r_n <= last_n_q);
                     c_horizon   <= (r_n > r_n_star);
+                    c_ccnt_full <= (commit_count_q == 16'hFFFF);
                     c_bad_param <= (r_d_ref == 16'd0) || (r_d_tau == 16'd0) ||
                                    (r_n_tau1 == 32'd0) || (r_n_tau2 <= r_n_tau1);
                     c_env_h     <= (r_n_h <= 32'sd0);
@@ -311,20 +316,27 @@ module h2_vesta_ors_sluice (
                         reason_q       <= 8'h31;
                         u_act_q        <= 1'b0;
                         st_q           <= ST_WAL;
-                    end else if (c_l01_ok) begin
-                        kill_latched_q  <= 1'b0;
-                        trap_latched_q  <= 1'b0;
-                        zp0 <= 8'sd0; zp1 <= 8'sd0; zp2 <= 8'sd0; zp3 <= 8'sd0; zp4 <= 8'sd0;
-                        zp5 <= 8'sd0; zp6 <= 8'sd0; zp7 <= 8'sd0; zp8 <= 8'sd0;
-                        has_prev_q      <= 1'b0;
-                        last_n_q        <= r_n;
-                        epoch_started_q <= 1'b1;
-                        reepoch_armed_q <= c_n_gt_last ? (r_n == 32'hFFFF_FFFF) : 1'b0;
-                        gate_q          <= 8'h3C;
-                        reason_q        <= 8'h02;
-                        u_act_q         <= 1'b0;
-                        is_l01_rec_q    <= 1'b1;
-                        st_q            <= ST_WAL;
+                    end else if (r_l01_stb) begin
+                        if (l01_all_ok) begin
+                            kill_latched_q  <= 1'b0;
+                            trap_latched_q  <= 1'b0;
+                            zp0 <= 8'sd0; zp1 <= 8'sd0; zp2 <= 8'sd0; zp3 <= 8'sd0; zp4 <= 8'sd0;
+                            zp5 <= 8'sd0; zp6 <= 8'sd0; zp7 <= 8'sd0; zp8 <= 8'sd0;
+                            has_prev_q      <= 1'b0;
+                            last_n_q        <= r_n;
+                            epoch_started_q <= 1'b1;
+                            gate_q          <= 8'h3C;
+                            reason_q        <= 8'h02;
+                            u_act_q         <= 1'b0;
+                            is_l01_rec_q    <= 1'b1;
+                            st_q            <= ST_WAL;
+                        end else begin
+                            kill_latched_q  <= 1'b1;
+                            gate_q          <= 8'h00;
+                            reason_q        <= 8'h39;
+                            u_act_q         <= 1'b0;
+                            st_q            <= ST_WAL;
+                        end
                     end else if (kill_latched_q) begin
                         gate_q   <= 8'h00;
                         reason_q <= 8'h30;
@@ -351,7 +363,6 @@ module h2_vesta_ors_sluice (
                     end else begin
                         last_n_q        <= r_n;
                         epoch_started_q <= 1'b1;
-                        reepoch_armed_q <= 1'b0;
                         if (trap_latched_q) begin
                             gate_q <= 8'h5A; reason_q <= 8'h21; u_act_q <= 1'b0; st_q <= ST_WAL;
                         end else if (c_decoup) begin
@@ -508,7 +519,7 @@ module h2_vesta_ors_sluice (
                             gate_q   <= 8'h3C;
                             reason_q <= 8'h11;
                             u_act_q  <= 1'b0;
-                        end else if ((!r_commit_req) || (!r_ext_wit_ok) || (r_wit_tag == 16'd0)) begin
+                        end else if ((!r_commit_req) || (!r_ext_wit_ok) || (r_wit_tag == 16'd0) || c_ccnt_full) begin
                             gate_q   <= 8'h3C;
                             reason_q <= 8'h12;
                             u_act_q  <= 1'b0;
@@ -530,14 +541,6 @@ module h2_vesta_ors_sluice (
 
                 default: st_q <= ST_IDLE;
             endcase
-
-            if (ext_kill_in) begin
-                st_q           <= ST_IDLE;
-                kill_latched_q <= 1'b1;
-                gate_q         <= 8'h00;
-                reason_q       <= 8'h31;
-                u_act_q        <= 1'b0;
-            end
         end
     end
 

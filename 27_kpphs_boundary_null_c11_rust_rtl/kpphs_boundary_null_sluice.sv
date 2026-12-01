@@ -86,7 +86,6 @@ module kpphs_boundary_null_sluice (
     logic signed [15:0] k00_q, k01_q, k11_q;
     logic        [31:0] last_n_q;
     logic               epoch_started_q;
-    logic               reepoch_armed_q;
     logic               kill_latched_q;
     logic               trap_latched_q;
     logic        [15:0] commit_count_q;
@@ -133,7 +132,7 @@ module kpphs_boundary_null_sluice (
     logic        [51:0] acc_lhs_tol, acc_rhs_tol, acc_w_perp;
     logic        [31:0] acc_w_pass;
     logic               tol_ok_q, null_gt_q;
-    logic               c_l01_ok, c_n_gt_last, c_replay, c_horizon;
+    logic               c_l01_tok, c_n_gt_last, c_replay, c_horizon, c_dh_ok, c_ccnt_full;
     logic               c_bad_param, c_pole, c_inv, c_self_wit;
 
     /* Split 26+26 comparators in ST_CMP */
@@ -144,10 +143,9 @@ module kpphs_boundary_null_sluice (
     wire wp_hi_nz  = (acc_w_perp[51:32] != 20'd0);
     wire wp_lo_gt  = (acc_w_perp[31:0]  >  acc_w_pass);
 
-    wire l01_tok_ok = r_l01_stb && (r_l01_tok == 32'h5249_534F);
+    wire l01_tok_ok = (r_l01_tok == 32'h5249_534F);
     wire n_gt_last  = (!epoch_started_q) || (r_n > last_n_q);
-    wire reep_zero  = (last_n_q == 32'hFFFF_FFFF) && reepoch_armed_q && (r_n == 32'd0);
-    wire l01_clk_ok = n_gt_last || reep_zero;
+    wire l01_all_ok = c_l01_tok && c_n_gt_last && (!c_horizon) && (!c_pole) && c_dh_ok;
 
     wire [16:0] sh_d00_w = mag_d00 >> r_shift[2:0];
     wire [16:0] sh_d01_w = mag_d01 >> r_shift[2:0];
@@ -184,7 +182,6 @@ module kpphs_boundary_null_sluice (
             k11_q           <= 16'sd0;
             last_n_q        <= 32'd0;
             epoch_started_q <= 1'b0;
-            reepoch_armed_q <= 1'b0;
             kill_latched_q  <= 1'b0;
             trap_latched_q  <= 1'b0;
             commit_count_q  <= 16'd0;
@@ -218,8 +215,16 @@ module kpphs_boundary_null_sluice (
             sh_no <= 52'd0; sh_ntol <= 52'd0; sh_dalp <= 32'd0;
             acc_lhs_tol <= 52'd0; acc_rhs_tol <= 52'd0; acc_w_perp <= 52'd0;
             acc_w_pass <= 32'd0; tol_ok_q <= 1'b0; null_gt_q <= 1'b0;
-            c_l01_ok <= 1'b0; c_n_gt_last <= 1'b0; c_replay <= 1'b0; c_horizon <= 1'b0;
+            c_l01_tok <= 1'b0; c_n_gt_last <= 1'b0; c_replay <= 1'b0; c_horizon <= 1'b0;
+            c_dh_ok <= 1'b0; c_ccnt_full <= 1'b0;
             c_bad_param <= 1'b0; c_pole <= 1'b0; c_inv <= 1'b0; c_self_wit <= 1'b0;
+        end else if (ext_kill_in) begin
+            eval_done_q    <= 1'b0;
+            st_q           <= ST_IDLE;
+            kill_latched_q <= 1'b1;
+            gate_q         <= 8'h00;
+            reason_q       <= 8'h31;
+            commit_q       <= 1'b0;
         end else begin
             eval_done_q <= 1'b0;
 
@@ -255,10 +260,12 @@ module kpphs_boundary_null_sluice (
                 end
 
                 ST_PRE_CMP: begin
-                    c_l01_ok    <= l01_tok_ok && l01_clk_ok;
+                    c_l01_tok   <= l01_tok_ok;
                     c_n_gt_last <= n_gt_last;
                     c_replay    <= epoch_started_q && (r_n <= last_n_q);
                     c_horizon   <= (r_n > r_n_star);
+                    c_dh_ok     <= (r_d_h != 16'd0);
+                    c_ccnt_full <= (commit_count_q == 16'hFFFF);
                     c_bad_param <= (r_shift == 8'd0) || (r_shift > 8'd7) ||
                                    (r_d_o == 16'd0) || (r_d_tol == 16'd0) ||
                                    (r_d_alpha == 16'd0) || (r_d_h == 16'd0) ||
@@ -287,21 +294,29 @@ module kpphs_boundary_null_sluice (
                         commit_q       <= 1'b0;
                         null_dom_q     <= 1'b0;
                         st_q           <= ST_WAL;
-                    end else if (c_l01_ok) begin
-                        kill_latched_q  <= 1'b0;
-                        trap_latched_q  <= 1'b0;
-                        k00_q           <= 16'sd0;
-                        k01_q           <= 16'sd0;
-                        k11_q           <= 16'sd0;
-                        last_n_q        <= r_n;
-                        epoch_started_q <= 1'b1;
-                        reepoch_armed_q <= c_n_gt_last ? (r_n == 32'hFFFF_FFFF) : 1'b0;
-                        gate_q          <= 8'h3C;
-                        reason_q        <= 8'h02;
-                        commit_q        <= 1'b0;
-                        null_dom_q      <= 1'b0;
-                        is_l01_rec_q    <= 1'b1;
-                        st_q            <= ST_WAL;
+                    end else if (r_l01_stb) begin
+                        if (l01_all_ok) begin
+                            kill_latched_q  <= 1'b0;
+                            trap_latched_q  <= 1'b0;
+                            k00_q           <= 16'sd0;
+                            k01_q           <= 16'sd0;
+                            k11_q           <= 16'sd0;
+                            last_n_q        <= r_n;
+                            epoch_started_q <= 1'b1;
+                            gate_q          <= 8'h3C;
+                            reason_q        <= 8'h02;
+                            commit_q        <= 1'b0;
+                            null_dom_q      <= 1'b0;
+                            is_l01_rec_q    <= 1'b1;
+                            st_q            <= ST_WAL;
+                        end else begin
+                            kill_latched_q  <= 1'b1;
+                            gate_q          <= 8'h00;
+                            reason_q        <= 8'h38;
+                            commit_q        <= 1'b0;
+                            null_dom_q      <= 1'b0;
+                            st_q            <= ST_WAL;
+                        end
                     end else if (kill_latched_q) begin
                         gate_q     <= 8'h00;
                         reason_q   <= 8'h30;
@@ -353,7 +368,6 @@ module kpphs_boundary_null_sluice (
                     end else begin
                         last_n_q        <= r_n;
                         epoch_started_q <= 1'b1;
-                        reepoch_armed_q <= 1'b0;
                         if (trap_latched_q) begin
                             gate_q     <= 8'h5A;
                             reason_q   <= 8'h21;
@@ -509,7 +523,7 @@ module kpphs_boundary_null_sluice (
                             gate_q   <= 8'h3C;
                             reason_q <= 8'h10;
                             commit_q <= 1'b0;
-                        end else if ((!r_commit_req) || (!r_ext_wit_ok) || (r_wit_tag == 16'd0)) begin
+                        end else if ((!r_commit_req) || (!r_ext_wit_ok) || (r_wit_tag == 16'd0) || c_ccnt_full) begin
                             gate_q   <= 8'h3C;
                             reason_q <= 8'h11;
                             commit_q <= 1'b0;
@@ -531,15 +545,6 @@ module kpphs_boundary_null_sluice (
 
                 default: st_q <= ST_IDLE;
             endcase
-
-            /* Physical copper E-stop overrides only the 5 control FFs (0 global CE cloud) */
-            if (ext_kill_in) begin
-                st_q           <= ST_IDLE;
-                kill_latched_q <= 1'b1;
-                gate_q         <= 8'h00;
-                reason_q       <= 8'h31;
-                commit_q       <= 1'b0;
-            end
         end
     end
 

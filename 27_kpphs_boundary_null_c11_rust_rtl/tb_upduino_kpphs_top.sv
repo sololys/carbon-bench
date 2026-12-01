@@ -1,6 +1,6 @@
 /* ============================================================================
  * carbon-bench // Cell 27 — tb_upduino_kpphs_top.sv
- * 7-Test SPI Mode 0 + Sub-Cycle Pin 28 Copper E-Stop + Lease Expiry Testbench
+ * 192-Bit SPI Mode 0 + Explicit Witness/L01 + Truncated-Frame & Sub-Cycle KILL
  * ============================================================================ */
 
 `timescale 1ns / 1ps
@@ -40,29 +40,29 @@ module tb_upduino_kpphs_top;
         .led_rgb2_r          (led_rgb2_r)
     );
 
-    function automatic [15:0] crc16_ccitt_112(input [111:0] data);
+    function automatic [15:0] crc16_ccitt_176(input [175:0] data);
         integer i;
         reg [15:0] crc;
         reg fb;
         begin
             crc = 16'hFFFF;
-            for (i = 111; i >= 0; i = i - 1) begin
+            for (i = 175; i >= 0; i = i - 1) begin
                 fb  = crc[15] ^ data[i];
                 crc = {crc[14:0], 1'b0} ^ (fb ? 16'h1021 : 16'h0000);
             end
-            crc16_ccitt_112 = crc;
+            crc16_ccitt_176 = crc;
         end
     endfunction
 
-    task automatic send_spi128(input [111:0] payload, input corrupt_crc);
-        reg [127:0] frame;
+    task automatic send_spi192(input [175:0] payload, input corrupt_crc);
+        reg [191:0] frame;
         integer b;
         begin
-            frame = {payload, crc16_ccitt_112(payload) ^ (corrupt_crc ? 16'h0001 : 16'h0000)};
+            frame = {payload, crc16_ccitt_176(payload) ^ (corrupt_crc ? 16'h0001 : 16'h0000)};
             repeat (4) @(posedge sim_clk_24mhz);
             spi_cs_n = 1'b0;
             repeat (4) @(posedge sim_clk_24mhz);
-            for (b = 127; b >= 0; b = b - 1) begin
+            for (b = 191; b >= 0; b = b - 1) begin
                 spi_mosi = frame[b];
                 repeat (3) @(posedge sim_clk_24mhz);
                 spi_sck = 1'b1;
@@ -75,16 +75,23 @@ module tb_upduino_kpphs_top;
         end
     endtask
 
-    function automatic [111:0] pack_cmd(
+    function automatic [175:0] pack_cmd(
         input [31:0] n,
         input [31:0] n_star,
-        input signed [11:0] p0,
-        input signed [11:0] p1,
+        input signed [15:0] p0,
+        input signed [15:0] p1,
         input signed [15:0] nh,
-        input [7:0] flags
+        input [15:0] wit_tag,
+        input [31:0] l01_tok,
+        input [3:0]  inv_def,
+        input [3:0]  comm_nm,
+        input        commit_req,
+        input        ext_wit_ok,
+        input        l01_stb,
+        input [2:0]  sh
     );
         begin
-            pack_cmd = {n, n_star, p0[11:0], p1[11:0], nh[15:0], flags};
+            pack_cmd = {n, n_star, p0, p1, nh, wit_tag, l01_tok, inv_def, comm_nm, commit_req, ext_wit_ok, l01_stb, 2'b00, sh};
         end
     endfunction
 
@@ -96,39 +103,38 @@ module tb_upduino_kpphs_top;
         /* T1: Cold boot rests in HOLD (0.00 V) */
         if (optocoupler_open_pin !== 1'b0 || kill_crowbar_pin !== 1'b0) $fatal(1, "T1 boot state");
 
-        /* T2: Relaxed small-phi frame within tol=500 + external witness -> OPEN (5.00 V) */
-        send_spi128(pack_cmd(32'd10, 32'd500, 12'sd3, 12'sd2, 16'sd100, 8'b1100_0000), 1'b0);
+        /* T2: Relaxed small-phi frame within tol=500 + explicit wit_tag=0x0909 -> OPEN (5.00 V) */
+        send_spi192(pack_cmd(32'd10, 32'd500, 16'sd3, 16'sd2, 16'sd100, 16'h0909, 32'd0, 4'd0, 4'd10, 1'b1, 1'b1, 1'b0, 3'd1), 1'b0);
         if (optocoupler_open_pin !== 1'b1) $fatal(1, "T2 expected OPEN");
 
-        /* T3: Lease expires automatically to HOLD (0.00 V) without fresh rising-n capsule */
+        /* T3: Lease expires automatically to HOLD (0.00 V) */
         repeat (40) @(posedge sim_clk_24mhz);
         if (optocoupler_open_pin !== 1'b0 || kill_crowbar_pin !== 1'b0) $fatal(1, "T3 lease expiry");
 
-        /* T4: Re-open, then sub-cycle Pin 28 copper wire cut -> immediate 0.00 V KILL */
-        send_spi128(pack_cmd(32'd20, 32'd500, 12'sd3, 12'sd2, 16'sd100, 8'b1100_0000), 1'b0);
+        /* T4: Re-open, then 8 ns sub-cycle Pin 28 copper wire cut -> <1 ns 0.00 V + 2-FF inner KILL */
+        send_spi192(pack_cmd(32'd20, 32'd500, 16'sd3, 16'sd2, 16'sd100, 16'h0909, 32'd0, 4'd0, 4'd10, 1'b1, 1'b1, 1'b0, 3'd1), 1'b0);
         if (optocoupler_open_pin !== 1'b1) $fatal(1, "T4 re-open");
-        #3;
-        async_kill_n_pin = 1'b0;
-        #2;
+        @(negedge sim_clk_24mhz);
+        #3; async_kill_n_pin = 1'b0;
+        #1;
         if (optocoupler_open_pin !== 1'b0 || kill_crowbar_pin !== 1'b1) $fatal(1, "T4 subcycle cut");
+        #7; async_kill_n_pin = 1'b1;
         repeat (8) @(posedge sim_clk_24mhz);
-        async_kill_n_pin = 1'b1;
-        repeat (8) @(posedge sim_clk_24mhz);
-        if (kill_crowbar_pin !== 1'b1) $fatal(1, "T4 kill must stay latched");
+        if (kill_crowbar_pin !== 1'b1 || dut.core_kill_l !== 1'b1) $fatal(1, "T4 kill must stay latched");
 
-        /* T5: Authenticated Level 01 key + rising n = 30 -> recovers to HOLD */
+        /* T5: Physical Level 01 key + explicit 0x5249534F token + rising n = 30 -> recovers to HOLD */
         l01_key_clear_n_pin = 1'b0;
         repeat (6) @(posedge sim_clk_24mhz);
-        send_spi128(pack_cmd(32'd30, 32'd500, 12'sd0, 12'sd0, 16'sd100, 8'b0000_0100), 1'b0);
+        send_spi192(pack_cmd(32'd30, 32'd500, 16'sd0, 16'sd0, 16'sd100, 16'h0000, 32'h5249_534F, 4'd0, 4'd10, 1'b0, 1'b0, 1'b1, 3'd2), 1'b0);
         l01_key_clear_n_pin = 1'b1;
         if (kill_crowbar_pin !== 1'b0 || optocoupler_open_pin !== 1'b0) $fatal(1, "T5 L01 recovery");
 
         /* T6: Dark-subspace violation ([H_X, O_K] == 0 with N_O > 0) -> TRAP latched */
-        send_spi128(pack_cmd(32'd40, 32'd500, 12'sd40, 12'sd40, 16'sd100, 8'b1100_1001), 1'b0);
+        send_spi192(pack_cmd(32'd40, 32'd500, 16'sd40, 16'sd40, 16'sd100, 16'h0909, 32'd0, 4'd0, 4'd0, 1'b1, 1'b1, 1'b0, 3'd2), 1'b0);
         if (trap_latched_pin !== 1'b1 || optocoupler_open_pin !== 1'b0) $fatal(1, "T6 TRAP expected");
 
         /* T7: Corrupted SPI CRC -> frame_err + KILL overrides TRAP (KILL > TRAP) */
-        send_spi128(pack_cmd(32'd50, 32'd500, 12'sd10, 12'sd8, 16'sd100, 8'b1100_0000), 1'b1);
+        send_spi192(pack_cmd(32'd50, 32'd500, 16'sd10, 16'sd8, 16'sd100, 16'h0909, 32'd0, 4'd0, 4'd10, 1'b1, 1'b1, 1'b0, 3'd1), 1'b1);
         if (spi_err_pin !== 1'b1 || kill_crowbar_pin !== 1'b1 || optocoupler_open_pin !== 1'b0) $fatal(1, "T7 CRC KILL");
 
         $display("[ALL_7_UPDUINO_KPPHS_TOP_TESTS_PASS]");

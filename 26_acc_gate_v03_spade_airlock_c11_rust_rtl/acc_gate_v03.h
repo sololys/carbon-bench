@@ -56,7 +56,8 @@ enum {
     ACC_RSN_DEFAULT_HOLD       = 0x1Fu,
     ACC_RSN_EXT_ESTOP          = 0x20u,
     ACC_RSN_LATCHED_KILL       = 0x21u,
-    ACC_RSN_LATCHED_TRAP       = 0x22u
+    ACC_RSN_LATCHED_TRAP       = 0x22u,
+    ACC_RSN_BAD_L01            = 0x23u
 };
 
 #define ACC_L01_TOKEN_MAGIC UINT32_C(0x5249534F) /* "RISO" */
@@ -192,20 +193,25 @@ static inline acc_step_out_t acc_gate_v03_step(
     bool id_ok    = (in->id_chain_valid != 0u);
     bool self_wit = (in->cand_tag != 0u) && (in->wit_tag == in->cand_tag);
     bool l01_ok   = (in->l01_reset_stb != 0u) && (in->l01_token == ACC_L01_TOKEN_MAGIC);
-    bool l01_t_ok = (in->n > st->last_n) ||
-                    ((st->last_n == UINT32_C(0xFFFFFFFF)) && (in->n == 1u));
-    bool l01_reep = l01_ok && id_ok && (!self_wit) && (in->n >= in->n0) && l01_t_ok &&
-                    ((st->kill_latched != 0u) || (st->trap_latched != 0u) ||
-                     (st->last_n == UINT32_C(0xFFFFFFFF)));
+    bool l01_t_ok = (in->n > st->last_n);
+    bool l01_reep = l01_ok && id_ok && (!self_wit) && (in->n >= in->n0) && l01_t_ok;
 
-    if (l01_reep) {
-        st->last_n       = in->n;
-        st->kill_latched = 0u;
-        st->trap_latched = 0u;
-        gate             = ACC_STATE_HOLD;
-        q_n              = ACC_STATE_HOLD;
-        reason           = ACC_RSN_L01_RECOVERED;
-        st->wal_tag      = acc_wal_mix(st->wal_tag, in->n, ACC_L01_TOKEN_MAGIC, gate, reason);
+    if (in->l01_reset_stb != 0u) {
+        if (l01_reep) {
+            st->last_n       = in->n;
+            st->kill_latched = 0u;
+            st->trap_latched = 0u;
+            gate             = ACC_STATE_HOLD;
+            q_n              = ACC_STATE_HOLD;
+            reason           = ACC_RSN_L01_RECOVERED;
+            st->wal_tag      = acc_wal_mix(st->wal_tag, in->n, ACC_L01_TOKEN_MAGIC, gate, reason);
+        } else {
+            st->kill_latched = 1u;
+            gate             = ACC_STATE_KILL;
+            q_n              = ACC_STATE_KILL;
+            reason           = ACC_RSN_BAD_L01;
+            st->wal_tag      = acc_wal_mix(st->wal_tag, in->n, 0u, gate, reason);
+        }
     } else {
         bool bad_clk = (in->n == 0u) || (in->n <= st->last_n) || (in->n < in->n0);
         if (id_ok && !bad_clk) {
@@ -631,8 +637,17 @@ static inline bool acc_parse_capsule_v03(const char *src, acc_frame_v03_t *out) 
 
     out->cand_tag       = acc_fnv1a_tag16(cand_id);
     out->subj_tag       = (strcmp(sbj_id, "none") == 0) ? 0u : acc_fnv1a_tag16(sbj_id);
-    out->wit_tag        = (strcmp(wit_id, "w_none") == 0) ? 0u :
-                          ((strcmp(wit_id, cand_id) == 0) ? out->cand_tag : acc_fnv1a_tag16(wit_id));
+    if (strcmp(wit_id, "w_none") == 0) {
+        out->wit_tag = 0u;
+    } else if (strcmp(wit_id, cand_id) == 0) {
+        out->wit_tag = out->cand_tag;
+    } else {
+        uint16_t wt = acc_fnv1a_tag16(wit_id);
+        if (wt == out->cand_tag) {
+            wt = (wt == 0xFFFFu) ? 1u : (uint16_t)(wt + 1u);
+        }
+        out->wit_tag = wt;
+    }
     out->ext_wit_prefix = (strncmp(wit_id, "w_ext_", 6u) == 0) ? 1u : 0u;
     out->commit_req     = 1u;
     return true;

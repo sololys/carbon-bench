@@ -350,5 +350,67 @@ endmodule
         self.assertEqual(c_out, rtl_out)
 
 
+    def test_02_sluse_revisor_invariants(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            t = Path(td)
+            c_src = t / "rev27.c"
+            c_bin = t / "rev27"
+            c_src.write_text("""#include <assert.h>
+#include "kpphs_boundary_null.h"
+int main(void) {
+    kpphs_state_t st; kpphs_state_init(&st);
+    kpphs_frame_t f = {0,0,1,0,1,1,0x0101u,0x0909u,0u,10u,10u,100u,50,1u,1u,100u,1u,1u,10u,1u,0xDEADBEEFu};
+    kpphs_out_t o = kpphs_boundary_null_step(&st, &f);
+    assert(o.gate == KPPHS_GATE_KILL && o.kill_latched == 1u && o.committed == 0u);
+    kpphs_state_init(&st);
+    f.l01_token = KPPHS_L01_MAGIC; f.n = 0xFFFFFFFFu; f.n_star = 5u;
+    o = kpphs_boundary_null_step(&st, &f);
+    assert(o.gate == KPPHS_GATE_KILL && o.kill_latched == 1u);
+    return 0;
+}
+""")
+            subprocess.run(
+                ["gcc", "-std=c11", "-O1", "-fsanitize=undefined,address", "-Werror", "-I", str(HERE), str(c_src), "-o", str(c_bin)],
+                check=True,
+            )
+            subprocess.run([str(c_bin)], check=True)
+
+            sv_src = t / "tb_rev27.sv"
+            vvp = t / "tb_rev27.vvp"
+            sv_src.write_text("""`timescale 1ns/1ps
+module tb_rev27;
+    reg clk=0; always #10 clk=~clk;
+    reg rst_n=0, es=0, ek=0;
+    wire busy, done, com, kl, tl, nd;
+    wire [7:0] gate, rsn;
+    wire [15:0] ccnt;
+    wire signed [15:0] k00, k01, k11;
+    wire [34:0] no_o;
+    wire [31:0] wal;
+    wire [63:0] par;
+    kpphs_boundary_null_sluice dut(
+        .clk(clk),.rst_n(rst_n),.logic_rst_n(rst_n),.eval_start(es),.ext_kill_in(ek),.frame_ext_kill(1'b0),
+        .phi0(16'sd0),.phi1(16'sd0),.shift_in(8'd1),.commit_req(1'b1),.ext_wit_ok(1'b1),
+        .cand_tag(16'h0101),.wit_tag(16'h0909),.inv_defect(16'd0),.comm_norm(16'd10),
+        .n(32'd1),.n_star(32'd100),.n_h(32'sd50),.d_h(16'd1),.d_o(16'd1),.n_tol(32'd100),.d_tol(16'd1),
+        .n_alpha(16'd1),.d_alpha(16'd10),.l01_reset_stb(1'b0),.l01_token(32'd0),
+        .busy(busy),.eval_done(done),.gate_out(gate),.reason_out(rsn),.commit_out(com),
+        .kill_latched_out(kl),.trap_latched_out(tl),.null_dom_out(nd),.commit_count_out(ccnt),
+        .k00_out(k00),.k01_out(k01),.k11_out(k11),.n_o_out(no_o),.wal_tag_out(wal),.parity_word_out(par)
+    );
+    initial begin
+        repeat(3) @(posedge clk); rst_n<=1'b1; repeat(2) @(posedge clk);
+        es<=1'b1; @(posedge clk); es<=1'b0;
+        wait(dut.st_q == 4'd13);
+        ek<=1'b1; @(posedge clk); ek<=1'b0; @(posedge clk);
+        if (gate!==8'h00 || kl!==1'b1 || ccnt!==16'd0 || par[63:56]!==8'h00) $fatal(1);
+        $finish;
+    end
+endmodule
+""")
+            subprocess.run(["iverilog", "-g2012", "-o", str(vvp), str(HERE / "kpphs_boundary_null_sluice.sv"), str(sv_src)], check=True)
+            subprocess.run(["vvp", "-N", str(vvp)], check=True)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

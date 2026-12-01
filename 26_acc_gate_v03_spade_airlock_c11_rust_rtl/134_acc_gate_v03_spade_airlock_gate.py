@@ -360,5 +360,66 @@ endmodule
         self.assertEqual([x.upper() for x in c_out], [y.upper() for y in sv_out])
 
 
+    def test_02_sluse_revisor_invariants(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            c_src = t / "rev26.c"
+            c_bin = t / "rev26"
+            c_src.write_text("""#include <assert.h>
+#include "acc_gate_v03.h"
+int main(void) {
+    acc_sluice_state_t st; acc_sluice_init(&st);
+    acc_frame_v03_t f = {1,1,1,ACC_STATE_KILL,0x0101,0x0202,0x0909,100,10,1,5,1,1,4,1000,2,1,100,1,1,1,10,10,100,500,500,500,500,500,500,150,1,0xDEADBEEFu};
+    acc_step_out_t o = acc_gate_v03_step(&st, &f);
+    assert(o.gate == ACC_STATE_KILL && o.kill_latched == 1u && o.commit == 0u);
+    return 0;
+}
+""")
+            subprocess.run(
+                ["gcc", "-std=c11", "-O1", "-fsanitize=undefined,address", "-Werror", "-I", str(HERE), str(c_src), "-o", str(c_bin)],
+                check=True,
+            )
+            subprocess.run([str(c_bin)], check=True)
+
+            sv_src = t / "tb_rev26.sv"
+            vvp = t / "tb_rev26.vvp"
+            sv_src.write_text("""`timescale 1ns/1ps
+module tb_rev26;
+    reg clk=0; always #10 clk=~clk;
+    reg rst_n=0, es=0, ek=0;
+    wire busy, done, com, kl, tl;
+    wire [7:0] gate, qn, rsn;
+    wire [15:0] ccnt, l1;
+    wire signed [31:0] sbar;
+    wire [31:0] ln, wal;
+    wire [63:0] pw;
+    acc_gate_v03_sluice dut(
+        .clk(clk),.rst_n(rst_n),.logic_rst_n(rst_n),.eval_start(es),.ext_kill_in(ek),
+        .id_chain_valid(1'b1),.ext_wit_prefix(1'b1),.commit_req(1'b1),.breach_action(8'h00),
+        .cand_tag(16'h0101),.subj_tag(16'h0202),.wit_tag(16'h0909),.val(32'sd100),
+        .n(32'd10),.n0(32'd1),.na(16'd5),.dt(16'd1),.dt_min(16'd1),.dt_max(16'd4),
+        .limit(32'sd1000),.mrn_shift(8'd2),.drift_num(16'd1),.drift_den(16'd100),
+        .gain_num(16'd1),.gain_den(16'd1),.noise_num(16'd1),.noise_den(16'd10),
+        .tau_num(16'd10),.tau_den(16'd100),.decl_c(16'sd500),.decl_a(16'sd500),.decl_e(16'sd500),
+        .meas_c(16'sd500),.meas_a(16'sd500),.meas_e(16'sd500),.tol_k(16'sd150),
+        .l01_reset_stb(1'b0),.l01_token(32'd0),
+        .busy(busy),.eval_done(done),.gate_out(gate),.q_n_out(qn),.reason_out(rsn),
+        .commit_out(com),.kill_latched_out(kl),.trap_latched_out(tl),.commit_count_out(ccnt),
+        .s_bar_out(sbar),.profile_l1_out(l1),.last_n_out(ln),.wal_tag_out(wal),.parity_word_out(pw)
+    );
+    initial begin
+        repeat(3) @(posedge clk); rst_n<=1'b1; repeat(2) @(posedge clk);
+        es<=1'b1; @(posedge clk); es<=1'b0;
+        wait(dut.state == 3'd5);
+        ek<=1'b1; @(posedge clk); ek<=1'b0; @(posedge clk);
+        if (gate!==8'h00 || kl!==1'b1 || ccnt!==16'd0 || ln!==32'd0 || pw[63:56]!==8'h00) $fatal(1);
+        $finish;
+    end
+endmodule
+""")
+            subprocess.run(["iverilog", "-g2012", "-o", str(vvp), str(HERE / "acc_gate_v03_sluice.sv"), str(sv_src)], check=True)
+            subprocess.run(["vvp", "-N", str(vvp)], check=True)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -48,6 +48,7 @@ extern "C" {
 #define H2V_RSN_KILL_DRIFT_TAU2   0x36u
 #define H2V_RSN_KILL_SELF_WITNESS 0x37u
 #define H2V_RSN_KILL_BAD_PARAM    0x38u
+#define H2V_RSN_KILL_BAD_L01      0x39u
 
 typedef struct {
     int8_t   z[9];           /* 9 normalized integer SOEC channels in [-60, +60] */
@@ -77,7 +78,6 @@ typedef struct {
     uint8_t  has_prev;
     uint32_t last_n;
     uint8_t  epoch_started;
-    uint8_t  reepoch_armed;
     uint8_t  kill_latched;
     uint8_t  trap_latched;
     uint16_t commit_count;
@@ -106,7 +106,6 @@ static inline void h2v_state_init(h2v_state_t *st) {
     st->has_prev      = 0u;
     st->last_n        = 0u;
     st->epoch_started = 0u;
-    st->reepoch_armed = 0u;
     st->kill_latched  = 0u;
     st->trap_latched  = 0u;
     st->commit_count  = 0u;
@@ -174,18 +173,13 @@ static inline h2v_out_t h2v_ors_step(h2v_state_t *st, const h2v_frame_t *f) {
         return o;
     }
 
-    /* 2. Authenticated Level 01 recovery (strictly rising n, or two-step re-epoch at 0xFFFFFFFF) */
-    uint8_t l01_valid = (f->l01_reset_stb != 0u) && (f->l01_token == H2V_L01_MAGIC);
-    if (l01_valid) {
-        int clock_ok = 0;
-        if (!st->epoch_started || f->n > st->last_n) {
-            clock_ok = 1;
-            st->reepoch_armed = (f->n == 0xFFFFFFFFu) ? 1u : 0u;
-        } else if (st->last_n == 0xFFFFFFFFu && st->reepoch_armed && f->n == 0u) {
-            clock_ok = 1;
-            st->reepoch_armed = 0u;
-        }
-        if (clock_ok) {
+    /* 2. Authenticated Level 01 recovery (strictly rising n, valid horizon & interior h > 0; forged/stale -> KILL) */
+    if (f->l01_reset_stb != 0u) {
+        int l01_ok = (f->l01_token == H2V_L01_MAGIC)
+                  && (!st->epoch_started || f->n > st->last_n)
+                  && (f->n <= f->n_star)
+                  && (f->n_h > 0);
+        if (l01_ok) {
             st->kill_latched  = 0u;
             st->trap_latched  = 0u;
             for (int i = 0; i < 9; ++i) st->z_prev[i] = 0;
@@ -199,6 +193,13 @@ static inline h2v_out_t h2v_ors_step(h2v_state_t *st, const h2v_frame_t *f) {
             o.parity_word = h2v_pack_parity(o.gate, o.reason, 0u, 0u, 0u, st->commit_count, st->wal_tag);
             return o;
         }
+        st->kill_latched = 1u;
+        st->wal_tag = h2v_wal_advance(st->wal_tag, f->n, H2V_GATE_KILL, H2V_RSN_KILL_BAD_L01, 0ULL, 0, 0, 0, 0u);
+        o.gate = H2V_GATE_KILL; o.reason = H2V_RSN_KILL_BAD_L01; o.u_h2_active = 0u;
+        o.kill_latched = 1u; o.trap_latched = st->trap_latched;
+        o.commit_count = st->commit_count; o.wal_tag = st->wal_tag;
+        o.parity_word = h2v_pack_parity(o.gate, o.reason, 0u, 1u, st->trap_latched, st->commit_count, st->wal_tag);
+        return o;
     }
 
     /* 3. Sticky KILL latch */
@@ -246,7 +247,6 @@ static inline h2v_out_t h2v_ors_step(h2v_state_t *st, const h2v_frame_t *f) {
 
     st->last_n        = f->n;
     st->epoch_started = 1u;
-    st->reepoch_armed = 0u;
 
     /* 5. Sticky TRAP latch (KILL > TRAP > HOLD > OPEN) */
     if (st->trap_latched != 0u) {
@@ -338,14 +338,14 @@ static inline h2v_out_t h2v_ors_step(h2v_state_t *st, const h2v_frame_t *f) {
     } else if (f->q_thermal < f->tau_soec) {
         gate = H2V_GATE_HOLD;
         rsn  = H2V_RSN_HOLD_THERMAL_WAIT;
-    } else if (f->commit_req == 0u || f->ext_wit_ok == 0u || f->wit_tag == 0u) {
+    } else if (f->commit_req == 0u || f->ext_wit_ok == 0u || f->wit_tag == 0u || st->commit_count == 0xFFFFu) {
         gate = H2V_GATE_HOLD;
         rsn  = H2V_RSN_HOLD_NO_WITNESS;
     } else {
         gate  = H2V_GATE_OPEN;
         rsn   = H2V_RSN_OPEN_ELECTROLYSIS;
         u_act = 1u;
-        st->commit_count = (uint16_t)((st->commit_count + 1u) & 0xFFFFu);
+        st->commit_count = (uint16_t)(st->commit_count + 1u);
     }
 
     st->wal_tag = h2v_wal_advance(
