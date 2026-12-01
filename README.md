@@ -8,7 +8,7 @@
 > Clinked against the table: fracture test (`VS`).  
 > Locked in the ledger: realized state (`P`).
 
-This is neither a library nor a framework. Most repositories show only the finished facade; **carbon-bench** is the workshop room behind it: **28 standalone fracture tests** where concrete bluffs, silent overflows, timing violations, and safety shortcuts in real-time control, physics, and hardware gates are caught, calculated to failure, and welded shut in runnable code.
+This is neither a library nor a framework. Most repositories show only the finished facade; **carbon-bench** is the workshop room behind it: **29 standalone fracture tests** where concrete bluffs, silent overflows, timing violations, and safety shortcuts in real-time control, physics, and hardware gates are caught, calculated to failure, and welded shut in runnable code.
 
 - **Author:** Marius Egerhei Torjusen · Risør, Norway (`ORCID: 0009-0006-0431-6637`)
 - **Zenodo Archive:** [`10.5281/zenodo.24628735`](https://doi.org/10.5281/zenodo.24628735)
@@ -26,7 +26,7 @@ This is neither a library nor a framework. Most repositories show only the finis
 | ARITHMETIC    0 float : Exact integers, reduced rationals, bit operations  |
 | DEPENDENCIES  0 crates: Pure ISO C11, C++17, #![no_std] Rust, Verilog, Py  |
 | SLUICE LAW    KILL > TRAP > HOLD > OPEN   |   HOLD & KILL rest at 0.00 V   |
-| PROVENANCE    make leak-check             |   make verify-all (28 / 28)    |
+| PROVENANCE    make leak-check             |   make verify-all (29 / 29)    |
 +----------------------------------------------------------------------------+
 ```
 
@@ -36,7 +36,7 @@ This is neither a library nor a framework. Most repositories show only the finis
 
 ---
 
-## The 28 Fracture Tests
+## The 29 Fracture Tests
 
 | Cell | Substrates | Bluff Caught & Welded Shut | Sibling Room (`@sololys`) |
 | :--- | :--- | :--- | :--- |
@@ -75,12 +75,14 @@ This is neither a library nor a framework. Most repositories show only the finis
 
 | **[`28_h2_vesta_soec_ors_c11_rust_rtl`](28_h2_vesta_soec_ors_c11_rust_rtl)** | C11 / Rust / RTL / iCE40 STA | False biconditional electrolysis activation ($u_{\text{H}_2} \neq 0 \iff \dots$), float square-root tolerance division, matched-state history blindness ($x_A(t) = x_B(t)$), and sensor decoupling (`|r_EKF| >= 25` on dead `dV = dI = D_imp = 0`); welds 9-channel solid-oxide electrolysis (`H2-VESTA`) lossless `int16_t` two-time Gram matrix ($9 \times 60^2 = 32{,}400 \le 32{,}767$), one-way witness & thermal standby law, deterministic matched-state divergence (`Vec 02 OPEN` vs. `Vec 04 HOLD`), and 6-cycle 1-bit shift-add pipeline (`24/24` + `200/200` `UBSan+ASan`-vs-RTL `XOR == 0` + `384 B` POSIX `fsync` + 192-bit `CRC-16-CCITT` SPI Mode 0 + 2-FF sub-cycle `Pin 28` E-stop, `2,919 LC = 55%`, `26.62 MHz` `nextpnr` / `26.85 MHz` `icetime` STA on `UPduino v3.1`, `0 DSP`) | [Brahman.1](https://github.com/sololys/Brahman.1) |
 
+| **[`29_parallel_series_golgi_c11_rust_rtl`](29_parallel_series_golgi_c11_rust_rtl)** | C11 / Rust / RTL / iCE40 STA | Isometric stall blindness in pure parallel safety wrappers ($q^* \in K \implies R_\Sigma = 0$ while in-line tension $F_{\text{series}} \ge F_{\text{Golgi}}$ escalates to fracture), irrational $\sqrt{3}$ drift in Cartesian $C_6$ reflections, `INT16_MIN` Poincare overflow & Ghost-Win laundering ($U_{\text{net}} < 0$), and welded-stage leakage (`prev_gate != OPEN && i_act > i_leak_max`); welds parallel box-clamped spindle impedance ($F_{\text{haptic}} = k_{\text{imp}} R_\Sigma$ in `HOLD 0x3C`, `0 mV`) with $O(1)$ series Golgi severance (`KILL 0x00`), multiplier-free 3-axis wire-swap reflections ($q_1 + q_2 + q_3 = 0$), per-channel `TRAP 0x5A` vault, and a 9-stage zero-DSP silicon pipeline (`24/24` + `200/200` `UBSan+ASan`-vs-RTL `XOR == 0` + `256 B` POSIX `fsync` + 192-bit `CRC-16-CCITT` SPI Mode 0 + 2-FF sub-cycle `Pin 28` E-stop, `2,113 LC = 40%`, `26.62 MHz` `nextpnr` / `26.90 MHz` `icetime` STA on `UPduino v3.1`, `0 DSP`) | [KOSMOS](https://github.com/sololys/KOSMOS) · [Brahman.1](https://github.com/sololys/Brahman.1) |
+
 ---
 
-## Run All 28 Fracture Tests
+## Run All 29 Fracture Tests
 
 ```bash
 make verify-all
 ```
 
-Runs `make leak-check` followed by all 28 cells across ISO C11 (`gcc -mgeneral-regs-only -Werror -pedantic` + `UBSan` + `objdump` zero-SSE check), C++17 (`g++ -Werror -fsanitize=address,undefined`), `#![no_std]` Rust (`rustc -D warnings`), SystemVerilog RTL + `Yosys` gate-level + `nextpnr-ice40`/`icetime` static timing (`iverilog`/`yosys`), bare-metal AVR (`avr-gcc -mmcu=atmega328p`), and zero-float AST-checked Python (`python3` stdlib).
+Runs `make leak-check` followed by all 29 cells across ISO C11 (`gcc -mgeneral-regs-only -Werror -pedantic` + `UBSan` + `objdump` zero-SSE check), C++17 (`g++ -Werror -fsanitize=address,undefined`), `#![no_std]` Rust (`rustc -D warnings`), SystemVerilog RTL + `Yosys` gate-level + `nextpnr-ice40`/`icetime` static timing (`iverilog`/`yosys`), bare-metal AVR (`avr-gcc -mmcu=atmega328p`), and zero-float AST-checked Python (`python3` stdlib).
