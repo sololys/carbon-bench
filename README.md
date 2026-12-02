@@ -8,7 +8,7 @@
 > Clinked against the table: fracture test (`VS`).  
 > Locked in the ledger: realized state (`P`).
 
-This is neither a library nor a framework. Most repositories show only the finished facade; **carbon-bench** is the workshop room behind it: **29 standalone fracture tests** where concrete bluffs, silent overflows, timing violations, and safety shortcuts in real-time control, physics, and hardware gates are caught, calculated to failure, and welded shut in runnable code.
+This is neither a library nor a framework. Most repositories show only the finished facade; **carbon-bench** is the workshop room behind it: **31 standalone fracture tests** where concrete bluffs, silent overflows, timing violations, and safety shortcuts in real-time control, physics, and hardware gates are caught, calculated to failure, and welded shut in runnable code.
 
 - **Author:** Marius Egerhei Torjusen · Risør, Norway (`ORCID: 0009-0006-0431-6637`)
 - **Zenodo Archive:** [`10.5281/zenodo.24628735`](https://doi.org/10.5281/zenodo.24628735)
@@ -26,7 +26,7 @@ This is neither a library nor a framework. Most repositories show only the finis
 | ARITHMETIC    0 float : Exact integers, reduced rationals, bit operations  |
 | DEPENDENCIES  0 crates: Pure ISO C11, C++17, #![no_std] Rust, Verilog, Py  |
 | SLUICE LAW    KILL > TRAP > HOLD > OPEN   |   HOLD & KILL rest at 0.00 V   |
-| PROVENANCE    make leak-check             |   make verify-all (29 / 29)    |
+| PROVENANCE    make leak-check             |   make verify-all (31 / 31)    |
 +----------------------------------------------------------------------------+
 ```
 
@@ -77,12 +77,16 @@ This is neither a library nor a framework. Most repositories show only the finis
 
 | **[`29_parallel_series_golgi_c11_rust_rtl`](29_parallel_series_golgi_c11_rust_rtl)** | C11 / Rust / RTL / iCE40 STA | Isometric stall blindness in pure parallel safety wrappers ($q^* \in K \implies R_\Sigma = 0$ while in-line tension $F_{\text{series}} \ge F_{\text{Golgi}}$ escalates to fracture), irrational $\sqrt{3}$ drift in Cartesian $C_6$ reflections, warm Pin-10 reset wiping latched `KILL`/`TRAP` & 58-cycle `OPEN` hang during shift-add, degenerate zero thresholds (`k_imp == 0`, `gamma_min == 0`, `airlock_req == 0`), and RAM-before-`fsync` WAL drift; welds parallel box-clamped spindle impedance ($F_{\text{haptic}} = k_{\text{imp}} R_\Sigma$ in `HOLD 0x3C`, `0 mV`) with $O(1)$ series Golgi severance (`KILL 0x00`), multiplier-free 3-axis wire-swap reflections ($q_1 + q_2 + q_3 = 0$), cold-POR-only latch retention, cycle-1 `0 mV` quench & 1-cycle mid-`S_MUL` abort, 4-frame mandatory dwell, `0xFFFF` saturating counter, and Mode-`0600` Durable-First `SHA-256` `POSIX fsync` verified against `/dev/full` `ENOSPC` (`36/36` + `200/200` `UBSan+ASan`-vs-RTL `XOR == 0` + `10/10` 192-bit `CRC-16-CCITT` SPI Mode 0 + 2-FF `Pin 28` E-stop, `2,119 LC = 40%`, `26.62 MHz` `nextpnr` / `26.81 MHz` `icetime` STA on `UPduino v3.1`, `0 DSP`) | [KOSMOS](https://github.com/sololys/KOSMOS) · [Brahman.1](https://github.com/sololys/Brahman.1) |
 
+| **[`30_uwb_cir_chain_gate_c11_rust_rtl`](30_uwb_cir_chain_gate_c11_rust_rtl)** | C11 / Rust / RTL / iCE40 STA | Carrier-phase ($\theta$) & AGC ($\alpha$) drift breaking raw CIR equality, `20 / 8 SB_MAC16` DSP overflow & `65,536x` NBA limb skew, forged low-$E_{\text{ref}}$ super-unitary bypass, stuck-high WAL ACK, and shortcut jumps ($x_0 \to C$); welds 80-bit cross-multiplied Cauchy–Schwarz room lock $((|P_{\text{re}}|^2 + |P_{\text{im}}|^2) \ll 8) \ge p \cdot E_h E_{\text{ref}}$ across 16 complex taps on `6 / 8 SB_MAC16` (`0` LUT multipliers, safe at `-32768`), bijective 16-bit $3\times\text{Keccak-}\chi_5 + \text{Feistel}$ 4-link chain, rising-edge `MB85RS64V` FRAM commit before `OPEN`, and `12.32 ns` pin-to-pin cut (`443/443` 5-way `XOR == 0`, `18.54 MHz` `nextpnr` / `18.57 MHz` `icetime` STA on `iCE40UP5K-SG48`) | [omega-gate-qnx](https://github.com/sololys/omega-gate-qnx) · [Brahman.1](https://github.com/sololys/Brahman.1) |
+
+| **[`31_sylvester_joseph_hw_gate_c11_rtl`](31_sylvester_joseph_hw_gate_c11_rtl)** | C11 / RTL / iCE40 STA | Premature `sar12(K*R)` collapsing $KRK^\top \to 0$ under small noise ($R = 4, K_3 = 4095$), $-I_3$ determinant trap ($\det > 0$ on non-SPD $\operatorname{diag}(-1,-1,+1)$), and mid-pipeline TOCTOU input drift; welds full $3\times 3$ `Q12` Joseph update $P_{\text{post}} = (I-KH)P(I-KH)^\top + \operatorname{sar}_{24}((KR)K^\top)$ + all three 52-bit leading Sylvester minors ($\Delta_1, \Delta_2, \Delta_3 > 0$) on `6 / 8 SB_MAC16`, `0xFFFF` sensor-bus `TRAP (0x5A)`, 64-cycle `OPEN` lease, and `0 ns` copper clamp (`28/28` vectors, `659/659` 4-way `XOR == 0`, `16.30 MHz` `nextpnr` / `16.25 MHz` `icetime` STA on `iCE40UP5K-SG48`) | [RTDRA](https://github.com/sololys/RTDRA) · [Brahman.1](https://github.com/sololys/Brahman.1) |
+
 ---
 
-## Run All 29 Fracture Tests
+## Run All 31 Fracture Tests
 
 ```bash
 make verify-all
 ```
 
-Runs `make leak-check` followed by all 29 cells across ISO C11 (`gcc -mgeneral-regs-only -Werror -pedantic` + `UBSan` + `objdump` zero-SSE check), C++17 (`g++ -Werror -fsanitize=address,undefined`), `#![no_std]` Rust (`rustc -D warnings`), SystemVerilog RTL + `Yosys` gate-level + `nextpnr-ice40`/`icetime` static timing (`iverilog`/`yosys`), bare-metal AVR (`avr-gcc -mmcu=atmega328p`), and zero-float AST-checked Python (`python3` stdlib).
+Runs `make leak-check` followed by all 31 cells across ISO C11 (`gcc -mgeneral-regs-only -Werror -pedantic` + `UBSan` + `objdump` zero-SSE check), C++17 (`g++ -Werror -fsanitize=address,undefined`), `#![no_std]` Rust (`rustc -D warnings`), SystemVerilog RTL + `Yosys` gate-level + `nextpnr-ice40`/`icetime` static timing (`iverilog`/`yosys`), bare-metal AVR (`avr-gcc -mmcu=atmega328p`), and zero-float AST-checked Python (`python3` stdlib).

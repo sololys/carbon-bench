@@ -4,7 +4,7 @@
 verify: verify-all
 
 verify-all: leak-check c11 cpp17 rust py
-	@echo "[PASS] All 29 fracture cells verified (C11 + C++17 + Rust + RTL + iCE40 STA + AVR + Python)."
+	@echo "[PASS] All 31 fracture cells verified (C11 + C++17 + Rust + RTL + iCE40 STA + AVR + Python)."
 
 leak-check:
 	@! grep -rnE "(/home/sololyset|AGENTS\.md|00_KANONISK_KJERNE|03_ENGINES|04_REALITY_FORGE|05_PATENTS|06_RESEARCH|07_BOKHYLLA|09_SYSTEM|CARBON/|Gemini-Core|SPEC-[0-9]{3})" \
@@ -53,6 +53,8 @@ py:
 	python3 -B 27_kpphs_boundary_null_c11_rust_rtl/135_kpphs_boundary_null_gate.py
 	python3 -B 28_h2_vesta_soec_ors_c11_rust_rtl/136_h2_vesta_soec_ors_gate.py
 	python3 -B 29_parallel_series_golgi_c11_rust_rtl/137_parallel_series_golgi_gate.py
+	python3 -B 30_uwb_cir_chain_gate_c11_rust_rtl/138_uwb_cir_chain_gate.py
+	python3 -B 31_sylvester_joseph_hw_gate_c11_rtl/139_sylvester_joseph_hw_gate.py
 
 clean:
 	$(MAKE) -C 01_omega_interlock_c11 clean
