@@ -1,0 +1,12 @@
+# iCE40UP5K-SG48 Physical Pin Constraints — Cell 46
+set_io clk_12mhz       20
+set_io rst_n           10
+set_io ext_kill_n      28
+set_io spi_cs_n        4
+set_io spi_sck         2
+set_io spi_mosi        3
+set_io spi_miso        46
+set_io gate_5v_en      47
+set_io crowbar_dump_en 25
+set_io led_hold        26
+set_io led_trap        27
