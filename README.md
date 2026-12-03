@@ -2,7 +2,7 @@
 
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.24628735-4a5568?style=flat-square)](https://doi.org/10.5281/zenodo.24628735)
 [![ORCID](https://img.shields.io/badge/ORCID-0009--0006--0431--6637-333333?style=flat-square)](https://orcid.org/0009-0006-0431-6637)
-[![License](https://img.shields.io/badge/License-Apache__2.0-2d3748?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/License-ALL__RIGHTS__RESERVED-2d3748?style=flat-square)](LICENSE)
 
 > Before the chip leaves your fingers: candidate (`NP`).  
 > Clinked against the table: fracture test (`VS`).  
@@ -12,7 +12,7 @@ This is neither a library nor a framework. Most repositories show only the finis
 
 - **Author:** Marius Egerhei Torjusen · Risør, Norway (`ORCID: 0009-0006-0431-6637`)
 - **Zenodo Archive:** [`10.5281/zenodo.24628735`](https://doi.org/10.5281/zenodo.24628735)
-- **License:** Apache-2.0
+- **License:** ALL RIGHTS RESERVED (Non-commercial verification & prior art — see [`LICENSE`](LICENSE) & [`NOTICE`](NOTICE))
 - **Evidence Boundary:** `L1 Deterministic Software · L1.5 FPGA Synthesis & STA · L2a Bench Silicon HIL` (`INSPIRED_BY != IMPLEMENTS != PROVES`; software SHA-256 chains are append-only ledgers, never physical WORM media)
 
 ---
