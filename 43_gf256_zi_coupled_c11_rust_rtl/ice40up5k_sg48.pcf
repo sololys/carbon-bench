@@ -1,0 +1,10 @@
+# Lattice iCE40UP5K-SG48 fysisk pinnekart (UPduino v3.1, 9 pinner)
+set_io clk_24mhz   20
+set_io por_rst_n   10
+set_io ext_kill_in 28
+set_io l01_key_raw 25
+set_io spi_cs_n    16
+set_io spi_sclk    15
+set_io spi_mosi    17
+set_io spi_miso    14
+set_io actuate_5v  26
