@@ -8,7 +8,7 @@
 > Clinked against the table: fracture test (`VS`).  
 > Locked in the ledger: realized state (`P`).
 
-This is neither a library nor a framework. Most repositories show only the finished facade; **carbon-bench** is the workshop room behind it: **44 standalone fracture tests** where concrete bluffs, silent overflows, timing violations, and safety shortcuts in real-time control, physics, and hardware gates are caught, calculated to failure, and welded shut in runnable code.
+This is neither a library nor a framework. Most repositories show only the finished facade; **carbon-bench** is the workshop room behind it: **45 standalone fracture tests** where concrete bluffs, silent overflows, timing violations, and safety shortcuts in real-time control, physics, and hardware gates are caught, calculated to failure, and welded shut in runnable code.
 
 - **Author:** Marius Egerhei Torjusen · Risør, Norway (`ORCID: 0009-0006-0431-6637`)
 - **Zenodo Archive:** [`10.5281/zenodo.24628735`](https://doi.org/10.5281/zenodo.24628735)
@@ -26,7 +26,7 @@ This is neither a library nor a framework. Most repositories show only the finis
 | ARITHMETIC    0 float : Exact integers, reduced rationals, bit operations  |
 | DEPENDENCIES  0 crates: Pure ISO C11, C++17, #![no_std] Rust, Verilog, Py  |
 | SLUICE LAW    KILL > TRAP > HOLD > OPEN   |   HOLD & KILL rest at 0.00 V   |
-| PROVENANCE    make leak-check             |   make verify-all (44 / 44)    |
+| PROVENANCE    make leak-check             |   make verify-all (45 / 45)    |
 +----------------------------------------------------------------------------+
 ```
 
@@ -36,7 +36,7 @@ This is neither a library nor a framework. Most repositories show only the finis
 
 ---
 
-## The 44 Fracture Tests
+## The 45 Fracture Tests
 
 | Cell | Substrates | Bluff Caught & Welded Shut | Sibling Room (`@sololys`) |
 | :--- | :--- | :--- | :--- |
@@ -96,12 +96,14 @@ This is neither a library nor a framework. Most repositories show only the finis
 
 | **[`44_svingdor_gf27_hpis_c11_rust_rtl`](44_svingdor_gf27_hpis_c11_rust_rtl)** | C11 / Rust / RTL / iCE40 STA | Vieta degree-3 sign flip ($x^3 - x - 1$ order `13` vs. $x^3 - x + 1$ order `26` primitive $\operatorname{N}(\gamma) = -1 \equiv 2$) & `27/27` scalar Trace/Norm tautology, missing internal $\Pi_K$ & `TRAP -> HOLD` scar whitewashing, conflated `HPIS` boolean breaking $\partial A_{\text{P}}/\partial C_{\text{NP}} \equiv 0$, and Berlekamp–Massey linear clock recovery / $\det(B)=0$ mask rank loss / $B\cdot 0 = 0$ zero hole; welds 3-branch $\mathrm{GF}(3) \leftrightarrow \mathrm{GF}(27)$ Frobenius closure ($\beta_1 = \beta_0^3,\; \beta_2 = \beta_1^3,\; \beta_0 \notin \mathrm{GF}(3)$), full-rank 32-bit TGFSR bijection ($\det(B) \equiv 1 \pmod 2$) + `Keccak-chi` epoch shell (`0x2D14 -> 0xBC5F`), internal $R_K(x) = x$ + Corollary 5 ($\mu_0 + \mu_1 = 0$), Sylvester $\Lambda \succ 0,\; \Sigma \succeq 0$ quadratic energy $\operatorname{tr}(\Lambda\Sigma) + \mu^\top\Lambda\mu \le Q_{\max}$, `133,425 ps` light-cone, and split `hpis_permit` / `hpis_bypass_sense` (`62/62` 5-way `XOR == 0`, `1,764 SB_LUT4` core / `2,680 LC` SPI top, `0 DSP`, `12.25 MHz` `nextpnr` / `12.63 MHz` `icetime` STA on `iCE40UP5K-SG48`) | [FASE_SPEIL_v0_1](https://github.com/sololys/FASE_SPEIL_v0_1) · [infranett](https://github.com/sololys/infranett) |
 
+| **[`45_ddb_gibbs_duhem_mxene_c11_rust_rtl`](45_ddb_gibbs_duhem_mxene_c11_rust_rtl)** | C11 / Rust / RTL / iCE40 STA | `-20 C` aqueous $\text{Na}_2\text{SO}_4$ freeze bluff & monotonic solubility ignoring retrograde thenardite precipitation above $+32.38\,^\circ\text{C}$, non-electrolyte $\sum x_i d\ln\gamma_i = 0$ missing $\nu = 3$ Bjerrum osmotic coupling, anodic $\text{Ti}_3\text{C}_2\text{T}_x \to \text{TiO}_2$ passivation & fake `0 Hz` DC magnetic shielding ($\mu_r \approx 1$), and $57.1\,\%$ $\text{N}_2$ salting-out in $1.0\text{ M }\text{Na}_2\text{SO}_4$; welds `-1.00 C` / `+5.00 C` / `+32.38 C` (`3,400 -> 3,180 mmol/kg`) SLE envelope, balanced-tree Bjerrum/Gibbs–Duhem residual ($\lvert\Delta_{\text{GD}}\rvert = 52$ vs. `736` forged), `[-900, +200] mV` MXene & `pH >= 2.00` $\text{HF}$ guard, and 36-entry `Q10` Weisenberger–Schumpe $\text{N}_2$ gate with `< 2 um` GDE rescue (`64/64` 5-way `XOR == 0`, `1,819 SB_LUT4` core / `3,337 LC` SPI top, `0 DSP`, `13.42 MHz` `nextpnr` / `13.05 MHz` `icetime` STA on `iCE40UP5K-SG48`) | [femos-biomimetic-nitrogenase](https://github.com/sololys/femos-biomimetic-nitrogenase) · [gscx-battery-energy-network](https://github.com/sololys/gscx-battery-energy-network) |
+
 ---
 
-## Run All 44 Fracture Tests
+## Run All 45 Fracture Tests
 
 ```bash
 make verify-all
 ```
 
-Runs `make leak-check` followed by all 44 cells across ISO C11 (`gcc -mgeneral-regs-only -Werror -pedantic` + `UBSan` + `objdump` zero-SSE check), C++17 (`g++ -Werror -fsanitize=address,undefined`), `#![no_std]` Rust (`rustc -D warnings`), SystemVerilog RTL + `Yosys` gate-level + `nextpnr-ice40`/`icetime` static timing (`iverilog`/`yosys`), bare-metal AVR (`avr-gcc -mmcu=atmega328p`), and zero-float AST-checked Python (`python3` stdlib).
+Runs `make leak-check` followed by all 45 cells across ISO C11 (`gcc -mgeneral-regs-only -Werror -pedantic` + `UBSan` + `objdump` zero-SSE check), C++17 (`g++ -Werror -fsanitize=address,undefined`), `#![no_std]` Rust (`rustc -D warnings`), SystemVerilog RTL + `Yosys` gate-level + `nextpnr-ice40`/`icetime` static timing (`iverilog`/`yosys`), bare-metal AVR (`avr-gcc -mmcu=atmega328p`), and zero-float AST-checked Python (`python3` stdlib).
