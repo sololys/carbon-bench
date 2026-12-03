@@ -4,7 +4,7 @@
 verify: verify-all
 
 verify-all: leak-check c11 cpp17 rust py
-	@echo "[PASS] All 31 fracture cells verified (C11 + C++17 + Rust + RTL + iCE40 STA + AVR + Python)."
+	@echo "[PASS] All 41 fracture cells verified (C11 + C++17 + Rust + RTL + iCE40 STA + AVR + Python)."
 
 leak-check:
 	@! grep -rnE "(/home/sololyset|AGENTS\.md|00_KANONISK_KJERNE|03_ENGINES|04_REALITY_FORGE|05_PATENTS|06_RESEARCH|07_BOKHYLLA|09_SYSTEM|CARBON/|Gemini-Core|SPEC-[0-9]{3})" \
@@ -55,6 +55,16 @@ py:
 	python3 -B 29_parallel_series_golgi_c11_rust_rtl/137_parallel_series_golgi_gate.py
 	python3 -B 30_uwb_cir_chain_gate_c11_rust_rtl/138_uwb_cir_chain_gate.py
 	python3 -B 31_sylvester_joseph_hw_gate_c11_rtl/139_sylvester_joseph_hw_gate.py
+	python3 -B 32_nlk_proth_swar_upduino_c11_rust_rtl/140_nlk_proth_swar_upduino_gate.py
+	python3 -B 33_radial_shell_symmetry_c11_rust_rtl/verify_c142_parity.py
+	python3 -B 34_shock_horizon_gradient_c11_rust_rtl/verify_c143_parity.py
+	python3 -B 35_maxwell_plaquette_c11_rust_rtl/verify_c144_parity.py
+	python3 -B 36_henry_mutual_inductance_c11_rust_rtl/verify_c145_parity.py
+	python3 -B 37_kpod_phase_mirror_kgs_c11_rust_rtl/verify_c146_parity.py
+	python3 -B 38_wave_law_mass_c11_rust_rtl/verify_c147_parity.py
+	python3 -B 39_omega_rm13_hexad_arbiter_c11_rust_rtl/verify_c148_parity.py
+	python3 -B 40_rfel_asib_phase_mirror_c11_rust_rtl/verify_c149_parity.py
+	python3 -B 41_dw3000_tdd_guard_c11_rust_rtl/verify_c150_parity.py
 
 clean:
 	$(MAKE) -C 01_omega_interlock_c11 clean

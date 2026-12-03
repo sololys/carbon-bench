@@ -1,0 +1,14 @@
+# =============================================================================
+# Physical Constraint File (.pcf) — CARBON 148 omega_rm13_hexad_spi_top
+# Target: Lattice iCE40UP5K-SG48 (UPduino v3.1 compatible, zero Flash 14..17 clash)
+# =============================================================================
+
+set_io clk_24mhz    35
+set_io por_rst_n    20
+set_io ext_kill_in  28
+set_io l01_key_raw  25
+set_io spi_cs_n      2
+set_io spi_sclk      3
+set_io spi_mosi      4
+set_io spi_miso      6
+set_io actuate_5v   27

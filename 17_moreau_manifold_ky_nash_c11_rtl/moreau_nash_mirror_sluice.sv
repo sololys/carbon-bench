@@ -142,16 +142,16 @@ module moreau_nash_mirror_sluice #(
                      (x_naa_z >= min_z) && (x_naa_z <= max_z);
 
     // 33-bit signed sum captures full int32 + int32 range without wraparound
-    wire signed [32:0] cx = {x_naa_x[31], x_naa_x} + {kraft_fx[31], kraft_fx};
-    wire signed [32:0] cy = {x_naa_y[31], x_naa_y} + {kraft_fy[31], kraft_fy};
-    wire signed [32:0] cz = {x_naa_z[31], x_naa_z} + {kraft_fz[31], kraft_fz};
+    wire signed [32:0] cx = $signed({x_naa_x[31], x_naa_x}) + $signed({kraft_fx[31], kraft_fx});
+    wire signed [32:0] cy = $signed({x_naa_y[31], x_naa_y}) + $signed({kraft_fy[31], kraft_fy});
+    wire signed [32:0] cz = $signed({x_naa_z[31], x_naa_z}) + $signed({kraft_fz[31], kraft_fz});
 
-    wire signed [32:0] lo_x33 = {min_x[31], min_x};
-    wire signed [32:0] hi_x33 = {max_x[31], max_x};
-    wire signed [32:0] lo_y33 = {min_y[31], min_y};
-    wire signed [32:0] hi_y33 = {max_y[31], max_y};
-    wire signed [32:0] lo_z33 = {min_z[31], min_z};
-    wire signed [32:0] hi_z33 = {max_z[31], max_z};
+    wire signed [32:0] lo_x33 = $signed({min_x[31], min_x});
+    wire signed [32:0] hi_x33 = $signed({max_x[31], max_x});
+    wire signed [32:0] lo_y33 = $signed({min_y[31], min_y});
+    wire signed [32:0] hi_y33 = $signed({max_y[31], max_y});
+    wire signed [32:0] lo_z33 = $signed({min_z[31], min_z});
+    wire signed [32:0] hi_z33 = $signed({max_z[31], max_z});
 
     wire signed [31:0] proj_x = (cx < lo_x33) ? min_x : ((cx > hi_x33) ? max_x : cx[31:0]);
     wire signed [31:0] proj_y = (cy < lo_y33) ? min_y : ((cy > hi_y33) ? max_y : cy[31:0]);

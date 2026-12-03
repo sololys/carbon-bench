@@ -1,0 +1,20 @@
+# CARBON 140 — `nlk_proth_swar`: Proth-NTT Barrett Butterfly, 256-Bit Dual-Mode SWAR & NLK Consequence Sluice
+
+Deterministic zero-float hardware-software realization of **Proth-NTT Barrett Modular Multiplication ($p = 998\,244\,353 = 119 \cdot 2^{23} + 1$), 256-Bit Dual-Mode SWAR Convolution / Prime-Gap Correlation, and the Hardened NLK Consequence Sluice** across ISO C11 (`nlk_proth_swar.h`), `#![no_std]` Rust (`nlk_proth_swar.rs`), and synthesizable `iCE40UP5K-SG48` SystemVerilog RTL (`nlk_proth_swar_sluice.sv` + `upduino_nlk_proth_top.sv` @ `24.00 MHz`).
+
+## Six Fractures Caught & Welded Shut
+
+1. **`20 / 8 SB_MAC16` (`250%`) & `8,913 / 5,280 LC` (`168%`) Silicon Overflow + Non-Portable `__uint128_t`:** Replaces three wide parallel multipliers (`30x30`, `60x35`, `31x31`) and compiler-specific `__uint128_t` with an exact 32-bit limb Barrett decomposition ($\mu = \lfloor 2^{64}/998\,244\,353\rfloor = 4\cdot 2^{32} + 1\,299\,317\,818$, where $\mu_{\text{hi}} = 4$ is a zero-multiplier `<< 2` shift) time-multiplexed onto **one input/output-registered `32x32` unsigned multiplier (`4 / 8 SB_MAC16` DSPs = `50%`, `0` soft-LUT multipliers)**, paired with **0-DSP 31-bit Proth shift-subtraction** using $p = 2^{30} - 2^{26} - 2^{23} + 1$ and $0 \le z - qp < 2p < 2^{31}$ (`1,000,000 / 1,000,000` Barrett pairs verified `XOR == 0`).
+2. **Testbench Mental-Arithmetic Hallucinations & Sieve Bit-Drop (`15/16` Initial Mismatches):** Fixes hardcoded testbench mismatches (`r_ord(63) = 2` via `2 + 61`, `r_ord(128) = 6`, `(10 + 20 \cdot 372528824) \bmod p = 462866019`) and restores dropped prime bits `101` and `199` in the 256-bit sieve, proven against trial division for every $n \in [0, 255]$ at C11 startup.
+3. **Dual Barrel-Shifter & 64-Step Ripple Popcount Bottleneck:** Unifies Goldbach additive convolution (`gap_mode == 0`, zero-LUT `bitrev64`) and prime-gap cross-correlation (`gap_mode == 1`, Twins `d=2 -> 17`, Sexy `d=6 -> 29`) into **one 128-to-64 funnel shifter** fed by a word-shifting `lat_a` register and followed by a pipelined **3-level balanced `pop4` tree**.
+4. **Multi-Cycle `OPEN` Voltage Hang & Warm-Reset Latch Bypass:** Quenches `gate_out <= HOLD (0x3C)` and `u_act_mv_out <= 0 mV` on cycle 1 of `eval_start`, aborts mid-pipeline evaluation in 1 cycle on `ext_kill_in` (with `0 ns` combinational voltage masking and `< 10 ns` Pin-28 raw-copper clamping), and preserves `kill_latched`, `trap_latched`, and `seq_prev` across warm Pin-10 resets.
+5. **Replayable Level-Sensitive `L01` Reset, Blind `L2` Actuation, 36-Bit `sigma_ref` Wrap & Missing `TRAP` Bulkhead:** Enforces `KILL (0x00) > TRAP (0x5A) > HOLD (0x3C) > OPEN (0xA5)` with mandatory startup calibration `HOLD`, degenerate zero-threshold veto (`sigma_ref == 0 -> KILL`), 37-bit exact rational `10 * e_err` vs `9 * sigma_ref` / `15 * sigma_ref` cross-products (`VEC 34..35`), blind `L2` rejection when `meas_en == 0 -> HOLD` (`VEC 33`), overflow-guarded `>= NLK_PROTH_P` inputs under `-C overflow-checks=yes` (`VEC 36`), explicit non-zero `wit_tag != cand_tag`, post-commit crash quarantine into `TRAP (0x5A)`, live `OPEN` lease quench on `CMD_LOAD_SWAR` (`T10`), strict `fanout == 1` CDC on `kill_catch_async_q` (`T11`), and trip-free rising-edge `L01` recovery requiring physical Pin-25 key, `0x5249534F` token, `selftest_ok`, and strictly monotonic `seq_num > seq_prev`.
+6. **Durable-First (`fchmod + fsync + dir-fsync < RAM < ACK`) Mode-`0600` 256-Byte SHA-256 WAL:** Enforces `fchmod(0600)` on pre-existing files, seals verified `OPEN` commits via an `EINTR`-safe write loop, `fsync(fd)`, and parent-directory `fsync(dfd)` *before* advancing `sha256_head` in RAM; verified against `/dev/full` `ENOSPC` fault injection (`36/36` 4-substrate + `200/200` fuzz `XOR == 0`, `11/11` SPI board tests, `4,845 / 5,280` LCs = `91%`, `4 / 8 SB_MAC16` DSPs = `50%`, `11 / 96` IOs, `30.37 / 26.62 MHz` `nextpnr` and `26.95 MHz` / `37.11 ns` `icetime` STA against `24.00 MHz` on `UPduino v3.1`).
+
+## Verification
+
+```bash
+python3 -B 140_nlk_proth_swar_upduino_gate.py
+```
+
+Boundary: `INSPIRED_BY != IMPLEMENTS != PROVES`.

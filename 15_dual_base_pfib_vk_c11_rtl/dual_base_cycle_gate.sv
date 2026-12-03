@@ -1,5 +1,5 @@
 // ============================================================================
-// dual_base_cycle_gate.sv
+// CARBON 108: dual_base_cycle_gate.sv
 // Area-Optimized Time-Multiplexed Zero-Float Dual-Base (B1 x B2) Sluice
 // Shares 2 abs16 units and 1 unsigned 32x32 multiplier (4/8 SB_MAC16) over
 // 24 internal clock ticks -> 20/20 XOR == 0 against ISO C11 & #![no_std] Rust.
@@ -141,26 +141,26 @@ module dual_base_cycle_gate (
     wire signed [18:0] s_nb4 = nb_interior_mask[4] ? {{3{nb4[15]}}, nb4} : 19'sd0;
     wire signed [18:0] s_nb5 = nb_interior_mask[5] ? {{3{nb5[15]}}, nb5} : 19'sd0;
     wire signed [19:0] nb_sum = s_nb0 + s_nb1 + s_nb2 + s_nb3 + s_nb4 + s_nb5;
-    wire signed [20:0] mid_pz_21 = {{5{hold_mid_pz[15]}}, hold_mid_pz};
+    wire signed [20:0] mid_pz_21 = $signed({{5{hold_mid_pz[15]}}, hold_mid_pz});
     wire signed [20:0] center_six = (mid_pz_21 <<< 2) + (mid_pz_21 <<< 1);
-    wire signed [20:0] lap_mid = -{{1{nb_sum[19]}}, nb_sum} - center_six;
+    wire signed [20:0] lap_mid = -$signed({{1{nb_sum[19]}}, nb_sum}) - center_six;
     reg  signed [20:0] lap_mid_q;
     wire [20:0] lap_mag = lap_mid_q[20] ? (21'd0 - $unsigned(lap_mid_q)) : $unsigned(lap_mid_q);
     wire [20:0] lap_shifted = lap_mag >> shift_s[3:0];
     wire signed [20:0] dq_back = lap_mid_q[20] ? -$signed(lap_shifted) : $signed(lap_shifted);
-    wire signed [20:0] qz_rec = {{5{hold_mid_qz[15]}}, hold_mid_qz} + dq_back;
-    wire signed [16:0] pz_rec = -{{1{hold_mid_pz[15]}}, hold_mid_pz};
+    wire signed [20:0] qz_rec = $signed({{5{hold_mid_qz[15]}}, hold_mid_qz}) + dq_back;
+    wire signed [16:0] pz_rec = -$signed({{1{hold_mid_pz[15]}}, hold_mid_pz});
 
     wire f_hold_inv = (shift_s > 8'd15) ||
-                      (qz_rec != {{5{q_prev_2[15]}}, q_prev_2}) ||
-                      (pz_rec != {{1{p_prev_2[15]}}, p_prev_2});
+                      (qz_rec != $signed({{5{q_prev_2[15]}}, q_prev_2})) ||
+                      (pz_rec != $signed({{1{p_prev_2[15]}}, p_prev_2}));
 
-    wire signed [17:0] rough_diff = {{2{hold_mid_qz[15]}}, hold_mid_qz} - {{2{q_prev_2[15]}}, q_prev_2};
+    wire signed [17:0] rough_diff = $signed({{2{hold_mid_qz[15]}}, hold_mid_qz}) - $signed({{2{q_prev_2[15]}}, q_prev_2});
     wire [17:0] rough_abs = rough_diff[17] ? (18'd0 - $unsigned(rough_diff)) : $unsigned(rough_diff);
     wire f_rough = (rough_abs > {2'd0, rough_max});
 
-    wire signed [17:0] vk_dq = {{2{sol_q_curr[15]}}, sol_q_curr} - {{2{sol_q_prev[15]}}, sol_q_prev};
-    wire signed [17:0] vk_dw = {{2{sol_w_curr[15]}}, sol_w_curr} - {{2{sol_w_prev[15]}}, sol_w_prev};
+    wire signed [17:0] vk_dq = $signed({{2{sol_q_curr[15]}}, sol_q_curr}) - $signed({{2{sol_q_prev[15]}}, sol_q_prev});
+    wire signed [17:0] vk_dw = $signed({{2{sol_w_curr[15]}}, sol_w_curr}) - $signed({{2{sol_w_prev[15]}}, sol_w_prev});
     wire vk_same_sign = (vk_dq[17] == vk_dw[17]) && (vk_dq != 18'sd0) && (vk_dw != 18'sd0);
     wire vk_zero_both = (vk_dq == 18'sd0) && (vk_dw == 18'sd0);
     wire f_vk = !((sol_q_prev > 16'sd0) && (sol_w_prev > 16'sd0) &&
@@ -264,13 +264,13 @@ module dual_base_cycle_gate (
                   (e_max < 48'sd0) || (e_fiber_prev < 48'sd0) || (e_fiber_curr < 48'sd0) ||
                   (e_fiber_prev > e_max) || (e_fiber_curr > e_max);
 
-    wire signed [48:0] tot_prev = {{1{h_prev_reg[47]}}, h_prev_reg} + {{1{e_fiber_prev[47]}}, e_fiber_prev};
-    wire signed [48:0] tot_curr = {{1{h_curr_reg[47]}}, h_curr_reg} + {{1{e_fiber_curr[47]}}, e_fiber_curr};
-    wire signed [48:0] e_diff   = {{1{e_fiber_curr[47]}}, e_fiber_curr} - {{1{e_fiber_prev[47]}}, e_fiber_prev};
+    wire signed [48:0] tot_prev = $signed({{1{h_prev_reg[47]}}, h_prev_reg}) + $signed({{1{e_fiber_prev[47]}}, e_fiber_prev});
+    wire signed [48:0] tot_curr = $signed({{1{h_curr_reg[47]}}, h_curr_reg}) + $signed({{1{e_fiber_curr[47]}}, e_fiber_curr});
+    wire signed [48:0] e_diff   = $signed({{1{e_fiber_curr[47]}}, e_fiber_curr}) - $signed({{1{e_fiber_prev[47]}}, e_fiber_prev});
     reg  signed [48:0] tot_prev_q, tot_curr_q, e_diff_q;
 
     wire f_noether = (delta_e_shed < 48'sd0) || (delta_e_shed > e_max) || f_viab ||
-                     (e_diff_q != {{1{delta_e_shed[47]}}, delta_e_shed}) ||
+                     (e_diff_q != $signed({{1{delta_e_shed[47]}}, delta_e_shed})) ||
                      (tot_curr_q != tot_prev_q);
 
     wire sigma_cross_comb = (q_prev_2 <= 16'sd0) && (q_curr_2 > 16'sd0) && (p_curr_2 > 16'sd0);

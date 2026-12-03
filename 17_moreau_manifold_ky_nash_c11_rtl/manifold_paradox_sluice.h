@@ -87,7 +87,7 @@ static inline uint16_t mp_sbox_lag16(uint16_t v) {
 
 static inline uint16_t mp_rotl16(uint16_t v, unsigned int s) {
     s &= 15u;
-    return (s == 0u) ? v : (uint16_t)((v << s) | (v >> (16u - s)));
+    return (s == 0u) ? v : (uint16_t)(((uint32_t)v << s) | ((uint32_t)v >> (16u - s)));
 }
 
 static inline uint32_t mp_rotl32(uint32_t v, unsigned int s) {

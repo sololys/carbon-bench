@@ -139,8 +139,8 @@ module manifold_paradox_sluice #(
     wire is_c0   = (kart_id_inn == 8'd0);
     wire is_c1   = (kart_id_inn == 8'd1);
 
-    wire signed [33:0] c1_to_0_u1 = {{2{u_inn_2[31]}}, u_inn_2} + 34'sd20;
-    wire signed [33:0] c1_to_0_u2 = -{{2{u_inn_1[31]}}, u_inn_1} + 34'sd40;
+    wire signed [33:0] c1_to_0_u1 =  $signed({{2{u_inn_2[31]}}, u_inn_2}) + 34'sd20;
+    wire signed [33:0] c1_to_0_u2 = -$signed({{2{u_inn_1[31]}}, u_inn_1}) + 34'sd40;
     wire c1_in_i32 = (c1_to_0_u1 >= -34'sd2147483648) && (c1_to_0_u1 <= 34'sd2147483647) &&
                      (c1_to_0_u2 >= -34'sd2147483648) && (c1_to_0_u2 <= 34'sd2147483647);
 
@@ -166,8 +166,8 @@ module manifold_paradox_sluice #(
     wire signed [31:0] f0_3 = kraft_f3;
 
     // Expected neighbor chart coordinate: when is_c0==1, u0 == u_inn directly (breaks serial chain!)
-    wire signed [33:0] c0_to_1_u1 = -{{2{u_inn_2[31]}}, u_inn_2} + 34'sd40;
-    wire signed [33:0] c0_to_1_u2 =  {{2{u_inn_1[31]}}, u_inn_1} - 34'sd20;
+    wire signed [33:0] c0_to_1_u1 = -$signed({{2{u_inn_2[31]}}, u_inn_2}) + 34'sd40;
+    wire signed [33:0] c0_to_1_u2 =  $signed({{2{u_inn_1[31]}}, u_inn_1}) - 34'sd20;
     wire c0_nabo_i32 = (c0_to_1_u1 >= -34'sd2147483648) && (c0_to_1_u1 <= 34'sd2147483647) &&
                        (c0_to_1_u2 >= -34'sd2147483648) && (c0_to_1_u2 <= 34'sd2147483647);
     wire nabo_kart_ok = !(overlap_aktiv && kart_ok && is_c0) || c0_nabo_i32;
@@ -180,9 +180,9 @@ module manifold_paradox_sluice #(
     wire meter_en        = (!l01_any) && (!kill_laas) && (!pre_struct_fail);
 
     // 3. Paradox Meter Computations + fast 4-bit Rosetta ceiling detector
-    wire signed [33:0] dr1 = {{2{exp_nabo_1[31]}}, exp_nabo_1} - {{2{u_nabo_1[31]}}, u_nabo_1};
-    wire signed [33:0] dr2 = {{2{exp_nabo_2[31]}}, exp_nabo_2} - {{2{u_nabo_2[31]}}, u_nabo_2};
-    wire signed [33:0] dr3 = {{2{exp_nabo_3[31]}}, exp_nabo_3} - {{2{u_nabo_3[31]}}, u_nabo_3};
+    wire signed [33:0] dr1 = $signed({{2{exp_nabo_1[31]}}, exp_nabo_1}) - $signed({{2{u_nabo_1[31]}}, u_nabo_1});
+    wire signed [33:0] dr2 = $signed({{2{exp_nabo_2[31]}}, exp_nabo_2}) - $signed({{2{u_nabo_2[31]}}, u_nabo_2});
+    wire signed [33:0] dr3 = $signed({{2{exp_nabo_3[31]}}, exp_nabo_3}) - $signed({{2{u_nabo_3[31]}}, u_nabo_3});
 
     wire [35:0] raw_rosetta = overlap_aktiv ?
         ({2'd0, abs_diff34(exp_nabo_1, u_nabo_1)} +
@@ -205,22 +205,22 @@ module manifold_paradox_sluice #(
                        ({26'd0, sm_rosetta} <= intervensjon_dekning));
 
     // Early parallel Loschmidt thresholds (signed 35-bit comparisons)
-    wire signed [33:0] q_diss = {{2{arbeid_w[31]}}, arbeid_w} - {{2{fri_energi_df[31]}}, fri_energi_df};
+    wire signed [33:0] q_diss = $signed({{2{arbeid_w[31]}}, arbeid_w}) - $signed({{2{fri_energi_df[31]}}, fri_energi_df});
     wire signed [34:0] b_s35  = $signed({3'd0, slettede_biter});
-    wire signed [34:0] q_net  = {q_diss[33], q_diss} - b_s35;
-    wire signed [34:0] raw_loschmidt = q_net[34] ? q_net : {q_diss[33], q_diss};
+    wire signed [34:0] q_net  = $signed({q_diss[33], q_diss}) - b_s35;
+    wire signed [34:0] raw_loschmidt = q_net[34] ? q_net : $signed({q_diss[33], q_diss});
     wire signed [34:0] q_max_s35 = $signed({3'd0, Q_COMMIT_MAX});
     wire q_gt_zero = (raw_loschmidt > 35'sd0);
     wire q_gt_max  = (raw_loschmidt > q_max_s35);
 
     // Moreau projection & direct Moreau normal-cone equality (-F0 in N_K(u0))
-    wire signed [32:0] sx = {u0_1[31], u0_1} + {f0_1[31], f0_1};
-    wire signed [32:0] sy = {u0_2[31], u0_2} + {f0_2[31], f0_2};
-    wire signed [32:0] sz = {u0_3[31], u0_3} + {f0_3[31], f0_3};
+    wire signed [32:0] sx = $signed({u0_1[31], u0_1}) + $signed({f0_1[31], f0_1});
+    wire signed [32:0] sy = $signed({u0_2[31], u0_2}) + $signed({f0_2[31], f0_2});
+    wire signed [32:0] sz = $signed({u0_3[31], u0_3}) + $signed({f0_3[31], f0_3});
 
-    wire signed [32:0] lo_1 = {min_u1[31], min_u1}, hi_1 = {max_u1[31], max_u1};
-    wire signed [32:0] lo_2 = {min_u2[31], min_u2}, hi_2 = {max_u2[31], max_u2};
-    wire signed [32:0] lo_3 = {min_u3[31], min_u3}, hi_3 = {max_u3[31], max_u3};
+    wire signed [32:0] lo_1 = $signed({min_u1[31], min_u1}), hi_1 = $signed({max_u1[31], max_u1});
+    wire signed [32:0] lo_2 = $signed({min_u2[31], min_u2}), hi_2 = $signed({max_u2[31], max_u2});
+    wire signed [32:0] lo_3 = $signed({min_u3[31], min_u3}), hi_3 = $signed({max_u3[31], max_u3});
 
     wire sx_lt = (sx < lo_1), sx_gt = (sx > hi_1);
     wire sy_lt = (sy < lo_2), sy_gt = (sy > hi_2);
@@ -254,8 +254,8 @@ module manifold_paradox_sluice #(
 
     // Parallel clamp-threshold identity: clamp(sx, min, max) > 60 iff max > 60 && (min > 60 || sx > 60)
     wire bytt_til_1 = (max_u1 > 32'sd60) && ((min_u1 > 32'sd60) || (sx > 33'sd60));
-    wire signed [33:0] ny_c1_u1 = -{{2{py[31]}}, py} + 34'sd40;
-    wire signed [33:0] ny_c1_u2 =  {{2{px[31]}}, px} - 34'sd20;
+    wire signed [33:0] ny_c1_u1 = -$signed({{2{py[31]}}, py}) + 34'sd40;
+    wire signed [33:0] ny_c1_u2 =  $signed({{2{px[31]}}, px}) - 34'sd20;
     // Exact identity: when px > 60, px - 20 in [41, INT32_MAX-20] never overflows,
     // and -py + 40 fits in int32 iff py >= -2147483607!
     wire neste_kart_ok = (!bytt_til_1) ||
