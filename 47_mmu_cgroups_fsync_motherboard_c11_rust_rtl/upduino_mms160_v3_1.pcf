@@ -1,0 +1,12 @@
+# UPduino v3.1 (iCE40UP5K-SG48) Pin Constraints — Cell 47 (Avoids NOR Flash 14..17)
+set_io clk_12mhz      20
+set_io por_rst_n      10
+set_io logic_rst_n    12
+set_io ext_kill_n     28
+set_io spi_cs_n        2
+set_io spi_sck         3
+set_io spi_mosi        4
+set_io spi_miso        6
+set_io actuate_5v_pin 31
+set_io weir_dump_pin  32
+set_io kill_led_pin   39

@@ -8,7 +8,7 @@
 > Clinked against the table: fracture test (`VS`).  
 > Locked in the ledger: realized state (`P`).
 
-This is neither a library nor a framework. Most repositories show only the finished facade; **carbon-bench** is the workshop room behind it: **46 standalone fracture tests** where concrete bluffs, silent overflows, timing violations, and safety shortcuts in real-time control, physics, and hardware gates are caught, calculated to failure, and welded shut in runnable code.
+This is neither a library nor a framework. Most repositories show only the finished facade; **carbon-bench** is the workshop room behind it: **47 standalone fracture tests** where concrete bluffs, silent overflows, timing violations, and safety shortcuts in real-time control, physics, and hardware gates are caught, calculated to failure, and welded shut in runnable code.
 
 - **Author:** Marius Egerhei Torjusen · Risør, Norway (`ORCID: 0009-0006-0431-6637`)
 - **Zenodo Archive:** [`10.5281/zenodo.24628735`](https://doi.org/10.5281/zenodo.24628735)
@@ -26,7 +26,7 @@ This is neither a library nor a framework. Most repositories show only the finis
 | ARITHMETIC    0 float : Exact integers, reduced rationals, bit operations  |
 | DEPENDENCIES  0 crates: Pure ISO C11, C++17, #![no_std] Rust, Verilog, Py  |
 | SLUICE LAW    KILL > TRAP > HOLD > OPEN   |   HOLD & KILL rest at 0.00 V   |
-| PROVENANCE    make leak-check             |   make verify-all (46 / 46)    |
+| PROVENANCE    make leak-check             |   make verify-all (47 / 47)    |
 +----------------------------------------------------------------------------+
 ```
 
@@ -100,12 +100,14 @@ This is neither a library nor a framework. Most repositories show only the finis
 
 | **[`46_si2019_josephson_squid_meissner_c11_rust_rtl`](46_si2019_josephson_squid_meissner_c11_rust_rtl)** | C11 / Rust / RTL / iCE40 STA | `NaN > 0.015` float thermal bypass, `5.00 V` cold-boot & flux-creep `OPEN`, caller-forged `cool_down_mk` sensor overwrite, unchained `time.time()` RAM ledger, single-bowl $\beta_L \le 1$ SQUID bluff, and bare Type-II pinned-vortex $\mathbf{B}=0$ claim; welds exact SI-2019 Shapiro lock ($534\,058\,878 \cdot V_{\text{pV}} = n \cdot 1\,104\,345\,025 \cdot f_{\text{kHz}}$ via 58-bit `3:2` Carry-Save Wallace tree), $\beta_L \in (1, 2]$ double-well window (`329,107 .. 658,212 pH*nA`), `86 aWb/ns` dynamical Casimir slew guard, two-layer ZFC Meissner `TRAP (0x5A)` bulkhead + external $R_{\text{dump}}$ boil-off interlock (`64/64` 5-way `XOR == 0`, `2,011 SB_LUT4` core / `2,584 LC` SPI top, `0 DSP`, `13.39 MHz` `nextpnr` / `15.75 MHz` `icetime` STA on `iCE40UP5K-SG48`) | [Brahman.1](https://github.com/sololys/Brahman.1) · [KreativSystems.1](https://github.com/sololys/KreativSystems.1) |
 
+| **[`47_mmu_cgroups_fsync_motherboard_c11_rust_rtl`](47_mmu_cgroups_fsync_motherboard_c11_rust_rtl)** | Linux C11 / Rust / RTL / iCE40 STA | User-space `SIGSEGV` handler (`sigaction`/`siglongjmp`) masquerading as memory-boundary survival, biconditional `cgroups v2` `C < H -> OPEN` shortcut & `UINT32_MAX` margin wrap, unchained volatile RAM buffer & `/dev/full` `ENOSPC` bypass, and `SIGKILL` impotence on `TASK_UNINTERRUPTIBLE` (`D`-state) kernel I/O hangs; welds live `mmap(PROT_NONE)` `Ring 0` fault (`MAP_SHARED` `X_out == 0x00` untouched in silicon $\to$ `TRAP 0x5A`), one-way integer `memory.high` / `memory.max` collar, `40 B` `0600` `O_NOFOLLOW` `fsync(fd+dir)` thermodynamic rivet, and `< 1 clk` `HPIS` watchdog (`60/60` 5-way `XOR == 0` + `LIVE_BENCH_PASS`, `1,198 SB_LUT4` / `2,159 LC = 40%`, `0 DSP`, `18.13 MHz` `nextpnr` / `17.68 MHz` `icetime` STA on `iCE40UP5K-SG48`) | [omega-gate-qnx](https://github.com/sololys/omega-gate-qnx) · [Brahman.1](https://github.com/sololys/Brahman.1) |
+
 ---
 
-## Run All 46 Fracture Tests
+## Run All 47 Fracture Tests
 
 ```bash
 make verify-all
 ```
 
-Runs `make leak-check` followed by all 46 cells across ISO C11 (`gcc -mgeneral-regs-only -Werror -pedantic` + `UBSan` + `objdump` zero-SSE check), C++17 (`g++ -Werror -fsanitize=address,undefined`), `#![no_std]` Rust (`rustc -D warnings`), SystemVerilog RTL + `Yosys` gate-level + `nextpnr-ice40`/`icetime` static timing (`iverilog`/`yosys`), bare-metal AVR (`avr-gcc -mmcu=atmega328p`), and zero-float AST-checked Python (`python3` stdlib).
+Runs `make leak-check` followed by all 47 cells across ISO C11 (`gcc -mgeneral-regs-only -Werror -pedantic` + `UBSan` + `objdump` zero-SSE check), C++17 (`g++ -Werror -fsanitize=address,undefined`), `#![no_std]` Rust (`rustc -D warnings`), SystemVerilog RTL + `Yosys` gate-level + `nextpnr-ice40`/`icetime` static timing (`iverilog`/`yosys`), bare-metal AVR (`avr-gcc -mmcu=atmega328p`), and zero-float AST-checked Python (`python3` stdlib).
